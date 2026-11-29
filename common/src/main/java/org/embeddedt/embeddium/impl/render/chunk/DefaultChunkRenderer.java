@@ -172,7 +172,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
                     }
 
                     setModelMatrixUniforms(shader, region, camera);
-                    shader.setSectionAges(timestamp, region.getSectionLoadTimes());
+                    shader.setSectionFadeProgress(timestamp, region.getSectionLoadTimes(), region.getNewestSectionLoadTime());
                     batch.execute(commandList, cached.getTessellation(), primitiveType);
                 }
             }

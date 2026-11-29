@@ -13,7 +13,12 @@ public interface ChunkShaderInterface {
     void setRegionOffset(float x, float y, float z);
     void setTextureSlot(ChunkShaderTextureSlot slot, int val);
 
-    default void setSectionAges(long timestamp, long[] loadTimes) {
+    /**
+     * @param loadTimes      {@link System#nanoTime()} at which each section of the region was first built, or 0 if
+     *                       the section should not fade in
+     * @param newestLoadTime the largest value in {@code loadTimes}, or any later time
+     */
+    default void setSectionFadeProgress(long timestamp, long[] loadTimes, long newestLoadTime) {
 
     }
 }

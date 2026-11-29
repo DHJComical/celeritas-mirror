@@ -27,6 +27,10 @@ public record ChunkShaderOptions(List<ChunkShaderComponent.Factory<?>> component
             constants.add("USE_VERTEX_PULLING");
         }
 
+        if (this.pass.chunkFadeInDurationMs() > 0) {
+            constants.add("USE_CHUNK_FADE_IN");
+        }
+
         constants.addAll(pass.extraDefines());
 
         this.sampling.addDefines(constants);

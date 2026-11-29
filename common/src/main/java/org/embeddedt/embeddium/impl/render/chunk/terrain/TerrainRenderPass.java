@@ -54,6 +54,10 @@ public class TerrainRenderPass {
      * Whether this render pass has no lightmap texture.
      */
     private final boolean hasNoLightmap;
+    /**
+     * How long newly loaded sections take to fade in from the fog color, in milliseconds. 0 disables fading.
+     */
+    private final int chunkFadeInDurationMs;
 
     private final @NotNull ChunkPrimitiveType primitiveType;
     private final @NotNull ChunkVertexType vertexType;
@@ -74,6 +78,7 @@ public class TerrainRenderPass {
                              boolean fragmentDiscard,
                              boolean useTranslucencySorting,
                              boolean hasNoLightmap,
+                             int chunkFadeInDurationMs,
                              @NotNull ChunkVertexType vertexType,
                              @NotNull ChunkPrimitiveType primitiveType,
                              @Singular Map<String, String> extraDefines) {
@@ -89,6 +94,7 @@ public class TerrainRenderPass {
         this.fragmentDiscard = fragmentDiscard;
         this.useTranslucencySorting = useTranslucencySorting;
         this.hasNoLightmap = hasNoLightmap;
+        this.chunkFadeInDurationMs = Math.max(0, chunkFadeInDurationMs);
         this.primitiveType = primitiveType;
         this.vertexType = vertexType;
         this.vertexFetchMode = VertexFetchMode.select(vertexType.getLayout());
@@ -106,6 +112,10 @@ public class TerrainRenderPass {
 
     public boolean hasNoLightmap() {
         return this.hasNoLightmap;
+    }
+
+    public int chunkFadeInDurationMs() {
+        return this.chunkFadeInDurationMs;
     }
 
     public void startDrawing() {

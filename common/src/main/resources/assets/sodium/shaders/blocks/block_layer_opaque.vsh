@@ -18,8 +18,8 @@ out vec4 v_RdhFactor;
 out vec2 v_QuadCoord;
 out vec2 v_TexCoord;
 
-#if defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
-out float v_ChunkAgeMs;
+#if defined(USE_FOG) && defined(USE_CHUNK_FADE_IN)
+out float v_ChunkFade;
 #endif
 
 out float v_MaterialMipBias;
@@ -36,8 +36,8 @@ out float v_FragDistance;
 
 uniform vec3 u_RegionOffset;
 
-#if defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
-uniform float celeritas_ChunkAges[REGION_SIZE];
+#if defined(USE_FOG) && defined(USE_CHUNK_FADE_IN)
+uniform float celeritas_ChunkFade[REGION_SIZE];
 #endif
 
 void main() {
@@ -71,7 +71,7 @@ void main() {
 #ifdef USE_FRAGMENT_DISCARD
     v_MaterialAlphaCutoff = _material_alpha_cutoff(_material_params);
 #endif
-#if defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
-    v_ChunkAgeMs = celeritas_ChunkAges[_draw_id];
+#if defined(USE_FOG) && defined(USE_CHUNK_FADE_IN)
+    v_ChunkFade = celeritas_ChunkFade[_draw_id];
 #endif
 }

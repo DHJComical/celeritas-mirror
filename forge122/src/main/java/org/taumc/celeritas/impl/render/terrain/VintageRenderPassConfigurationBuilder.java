@@ -15,7 +15,6 @@ import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.sampling.TerrainSampling;
 import org.taumc.celeritas.CeleritasVintage;
 
-import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
@@ -37,13 +36,7 @@ public class VintageRenderPassConfigurationBuilder {
     };
 
     private static TerrainRenderPass.TerrainRenderPassBuilder builderForRenderType(BlockRenderLayer chunkRenderType, ChunkVertexType vertexType) {
-        var extraDefines = new HashMap<String, String>();
-
-        if (CeleritasVintage.options().quality.chunkFadeInDuration > 0) {
-            extraDefines.put("CHUNK_FADE_IN_DURATION_MS", String.valueOf(CeleritasVintage.options().quality.chunkFadeInDuration));
-        }
-
-        return TerrainRenderPass.builder().extraDefines(extraDefines).pipelineState(MIPMAP_CONTROLLED_STATE).vertexType(vertexType).primitiveType(QuadPrimitiveType.TRIANGULATED);
+        return TerrainRenderPass.builder().chunkFadeInDurationMs(CeleritasVintage.options().quality.chunkFadeInDuration).pipelineState(MIPMAP_CONTROLLED_STATE).vertexType(vertexType).primitiveType(QuadPrimitiveType.TRIANGULATED);
     }
 
     public static RenderPassConfiguration<BlockRenderLayer> build(ChunkVertexType vertexType) {

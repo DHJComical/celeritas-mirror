@@ -23,7 +23,6 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL33C;
 
-import java.util.HashMap;
 import java.util.Map;
 
 public class ModernRenderPassConfigurationBuilder {
@@ -116,13 +115,7 @@ public class ModernRenderPassConfigurationBuilder {
     }
 
     private static TerrainRenderPass.TerrainRenderPassBuilder builderForRenderType(RenderType chunkRenderType, ChunkVertexType vertexType, @Nullable AtlasEdgeMask edgeMask) {
-        var extraDefines = new HashMap<String, String>();
-
-        if (Celeritas.options().quality.chunkFadeInDuration > 0) {
-            extraDefines.put("CHUNK_FADE_IN_DURATION_MS", String.valueOf(Celeritas.options().quality.chunkFadeInDuration));
-        }
-
-        return TerrainRenderPass.builder().extraDefines(extraDefines).pipelineState(new ModernRenderTypePipelineState(chunkRenderType, edgeMask)).vertexType(vertexType).primitiveType(QuadPrimitiveType.TRIANGULATED);
+        return TerrainRenderPass.builder().chunkFadeInDurationMs(Celeritas.options().quality.chunkFadeInDuration).pipelineState(new ModernRenderTypePipelineState(chunkRenderType, edgeMask)).vertexType(vertexType).primitiveType(QuadPrimitiveType.TRIANGULATED);
     }
 
     public static RenderPassConfiguration<RenderType> build(ChunkVertexType vertexType) {
