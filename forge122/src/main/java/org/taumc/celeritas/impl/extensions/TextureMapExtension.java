@@ -7,4 +7,12 @@ public interface TextureMapExtension {
     QuadTree<TextureAtlasSprite> celeritas$getQuadTree();
 
     TextureAtlasSprite celeritas$findFromUV(float u, float v);
+
+    int celeritas$getWidth();
+
+    int celeritas$getHeight();
+
+    int celeritas$getMipLevel();
+
+    int[] celeritas$getSpriteRects();
 }

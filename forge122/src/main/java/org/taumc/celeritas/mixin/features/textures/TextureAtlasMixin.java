@@ -27,14 +27,18 @@ public class TextureAtlasMixin implements TextureMapExtension {
     @Final
     private Map<String, TextureAtlasSprite> mapUploadedSprites;
 
+    @Shadow
+    private int mipmapLevels;
+
     private QuadTree<TextureAtlasSprite> celeritas$quadTree;
 
-    private int celeritas$width, celeritas$height;
+    private int celeritas$width, celeritas$height, celeritas$mipLevel;
 
     @Inject(method = "loadTextureAtlas", at = @At("RETURN"))
     private void generateQuadTree(CallbackInfo ci, @Local(ordinal = 0) Stitcher stitcher) {
         this.celeritas$width = stitcher.getCurrentWidth();
         this.celeritas$height = stitcher.getCurrentHeight();
+        this.celeritas$mipLevel = this.mipmapLevels;
         Rect2i treeRect = new Rect2i(0, 0, celeritas$width, celeritas$height);
         int minSize = this.mapUploadedSprites.values().stream().mapToInt(sprite -> Math.max(sprite.getIconWidth(), sprite.getIconHeight())).min().getAsInt();
         this.celeritas$quadTree = new QuadTree<>(treeRect, minSize, this.mapUploadedSprites.values(), sprite -> new Rect2i(sprite.getOriginX(), sprite.getOriginY(), sprite.getIconWidth(), sprite.getIconHeight()));
@@ -50,6 +54,35 @@ public class TextureAtlasMixin implements TextureMapExtension {
         int x = Math.round(u * this.celeritas$width), y = Math.round(v * this.celeritas$height);
 
         return this.celeritas$quadTree.find(x, y);
+    }
+
+    @Override
+    public int celeritas$getWidth() {
+        return this.celeritas$width;
+    }
+
+    @Override
+    public int celeritas$getHeight() {
+        return this.celeritas$height;
+    }
+
+    @Override
+    public int celeritas$getMipLevel() {
+        return this.celeritas$mipLevel;
+    }
+
+    @Override
+    public int[] celeritas$getSpriteRects() {
+        var sprites = this.mapUploadedSprites.values();
+        int[] rects = new int[sprites.size() * 4];
+        int i = 0;
+        for (TextureAtlasSprite s : sprites) {
+            rects[i++] = s.getOriginX();
+            rects[i++] = s.getOriginY();
+            rects[i++] = s.getIconWidth();
+            rects[i++] = s.getIconHeight();
+        }
+        return rects;
     }
 
     @ModifyExpressionValue(method = "updateAnimations", at = @At(value = "INVOKE", target = "Ljava/util/List;iterator()Ljava/util/Iterator;"))

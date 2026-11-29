@@ -174,6 +174,7 @@ public class VintageRenderSectionManager extends RenderSectionManager {
         protected void configureShaderInterface(ChunkShaderInterface shader) {
             shader.setTextureSlot(ChunkShaderTextureSlot.BLOCK, 0);
             shader.setTextureSlot(ChunkShaderTextureSlot.LIGHT, 1);
+            shader.setTextureSlot(ChunkShaderTextureSlot.ATLAS_EDGE_MASK, VintageRenderPassConfigurationBuilder.ATLAS_EDGE_MASK_TEXTURE_UNIT);
         }
     }
 }
