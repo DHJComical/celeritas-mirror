@@ -156,6 +156,14 @@ vec4 _sample_nearest(sampler2D tex, vec2 uv, vec2 du, vec2 dv, vec2 texelScreenS
     return color;
 }
 
+vec4 _rgss_taps(sampler2D tex, vec2 uv, float level, vec4 bounds) {
+    vec4 color = textureLod(tex, _atlas_clamp(uv + vec2(0.125, 0.375) * ATLAS_TEXEL_SIZE, bounds), level);
+    color += textureLod(tex, _atlas_clamp(uv + vec2(-0.125, -0.375) * ATLAS_TEXEL_SIZE, bounds), level);
+    color += textureLod(tex, _atlas_clamp(uv + vec2(0.375, -0.125) * ATLAS_TEXEL_SIZE, bounds), level);
+    color += textureLod(tex, _atlas_clamp(uv + vec2(-0.375, 0.125) * ATLAS_TEXEL_SIZE, bounds), level);
+    return color * 0.25;
+}
+
 // Rotated-grid supersampling. du and dv are unbiased; biasScale is exp2(bias).
 vec4 _sample_rgss(sampler2D tex, vec2 uv, vec2 du, vec2 dv, vec2 texelScreenSize, float bias, float biasScale) {
     float maxTexelSize = max(texelScreenSize.x, texelScreenSize.y);
@@ -172,14 +180,17 @@ vec4 _sample_rgss(sampler2D tex, vec2 uv, vec2 du, vec2 dv, vec2 texelScreenSize
     vec2 dvTexels = dv * ATLAS_MAX_DIMENSION;
     float lod = _atlas_limit_level(max(0.0, 0.25 * log2(dot(duTexels, duTexels) * dot(dvTexels, dvTexels)) + bias));
 
-    // The sampler blends the two levels around lod, so the coarser one sets the inset.
-    vec4 bounds = _atlas_tap_bounds(_atlas_limit_level(floor(lod) + 1.0));
-
-    vec4 rgssColor = textureLod(tex, _atlas_clamp(uv + vec2(0.125, 0.375) * ATLAS_TEXEL_SIZE, bounds), lod);
-    rgssColor += textureLod(tex, _atlas_clamp(uv + vec2(-0.125, -0.375) * ATLAS_TEXEL_SIZE, bounds), lod);
-    rgssColor += textureLod(tex, _atlas_clamp(uv + vec2(0.375, -0.125) * ATLAS_TEXEL_SIZE, bounds), lod);
-    rgssColor += textureLod(tex, _atlas_clamp(uv + vec2(-0.375, 0.125) * ATLAS_TEXEL_SIZE, bounds), lod);
-    rgssColor *= 0.25;
+#ifdef CELERITAS_ATLAS_EDGE_MASK
+    // Each level is read separately with its own inset. Letting the sampler blend them would need the coarser level's
+    // inset for both, which cuts off the finer level's edge texels and makes sprite borders jump at every whole level.
+    float lowLevel = floor(lod);
+    float highLevel = _atlas_limit_level(lowLevel + 1.0);
+    vec4 rgssColor = mix(_rgss_taps(tex, uv, lowLevel, _atlas_tap_bounds(lowLevel)),
+            _rgss_taps(tex, uv, highLevel, _atlas_tap_bounds(highLevel)),
+            lod - lowLevel);
+#else
+    vec4 rgssColor = _rgss_taps(tex, uv, lod, _atlas_tap_bounds(lod));
+#endif
 
     if (blendFactor >= 1.0) {
         return rgssColor;
