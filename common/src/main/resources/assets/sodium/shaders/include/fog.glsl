@@ -86,13 +86,23 @@ vec4 _blendFog(vec4 fragColor, float environment, float edge, vec4 fogColor) {
 // Single-range fog. With sky fog, the render distance edge comes from u_SkyFogEdge* and fades into the sky separately.
 vec4 _linearFog(vec4 fragColor, float fragDistance, vec4 fogColor, float fogStart, float fogEnd) {
 #ifdef USE_FOG
-    float environment = _linearFogValue(fragDistance, fogStart, fogEnd);
 #ifdef CELERITAS_SKY_FOG
-    float edge = _linearFogValue(fragDistance, u_SkyFogEdgeStart, u_SkyFogEdgeEnd);
+    float firstFogStart = min(fogStart, u_SkyFogEdgeStart);
 #else
-    float edge = environment;
+    float firstFogStart = fogStart;
 #endif
+    if (fragDistance <= firstFogStart) {
+        return fragColor;
+    }
+
+#ifdef CELERITAS_SKY_FOG
+    float environment = _linearFogValue(fragDistance, fogStart, fogEnd);
+    float edge = _linearFogValue(fragDistance, u_SkyFogEdgeStart, u_SkyFogEdgeEnd);
     return _blendFog(fragColor, environment, edge, fogColor);
+#else
+    float factor = _linearFogValue(fragDistance, fogStart, fogEnd);
+    return vec4(mix(fragColor.rgb, fogColor.rgb, factor * fogColor.a), fragColor.a);
+#endif
 #else
     return fragColor;
 #endif

@@ -65,10 +65,14 @@ void main() {
 #endif
 
 #if defined(USE_FOG_POSTMODERN)
-    fragColor = _blendFog(diffuseColor,
-                          _linearFogValue(v_SphericalFragDistance, u_EnvFogStart, u_EnvFogEnd),
-                          _linearFogValue(v_CylindricalFragDistance, u_RenderDistFogStart, u_RenderDistFogEnd),
-                          u_FogColor);
+    if (v_SphericalFragDistance <= u_EnvFogStart && v_CylindricalFragDistance <= u_RenderDistFogStart) {
+        fragColor = diffuseColor;
+    } else {
+        fragColor = _blendFog(diffuseColor,
+                              _linearFogValue(v_SphericalFragDistance, u_EnvFogStart, u_EnvFogEnd),
+                              _linearFogValue(v_CylindricalFragDistance, u_RenderDistFogStart, u_RenderDistFogEnd),
+                              u_FogColor);
+    }
 #else // Legacy fog
     float fragDistance;
     if (u_FogShape == FOG_SHAPE_PLANAR) {
