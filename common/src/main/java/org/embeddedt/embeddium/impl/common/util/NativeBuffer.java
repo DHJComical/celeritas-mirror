@@ -12,6 +12,7 @@ import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
@@ -23,7 +24,7 @@ public class NativeBuffer {
     private static final Reference2ReferenceMap<Reference<NativeBuffer>, BufferReference> ACTIVE_BUFFERS =
             Reference2ReferenceMaps.synchronize(new Reference2ReferenceOpenHashMap<>());
 
-    private static long ALLOCATED = 0L;
+    private static final AtomicLong ALLOCATED = new AtomicLong();
 
     private final BufferReference ref;
 
@@ -85,7 +86,7 @@ public class NativeBuffer {
     }
 
     public static long getTotalAllocated() {
-        return ALLOCATED;
+        return ALLOCATED.get();
     }
 
     private static StackTraceElement[] getStackTrace() {
@@ -119,7 +120,7 @@ public class NativeBuffer {
         StackTraceElement[] stackTrace = getStackTrace();
 
         BufferReference ref = new BufferReference(address, bytes, stackTrace);
-        ALLOCATED += ref.length;
+        ALLOCATED.addAndGet(ref.length);
 
         return ref;
     }
@@ -130,7 +131,7 @@ public class NativeBuffer {
 
         LWJGL.nmemFree(ref.address);
 
-        ALLOCATED -= ref.length;
+        ALLOCATED.addAndGet(-ref.length);
     }
 
     private static class BufferReference {
