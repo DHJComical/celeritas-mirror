@@ -68,7 +68,7 @@ public sealed interface TerrainSampling {
         }
     }
 
-    private static void addFilterDefines(ShaderConstants.Builder constants, Filter filter, int atlasWidth, int atlasHeight) {
+    static void addFilterDefines(ShaderConstants.Builder constants, Filter filter, int atlasWidth, int atlasHeight) {
         constants.add(filter == Filter.RGSS ? "CELERITAS_TEX_FILTER_RGSS" : "CELERITAS_TEX_FILTER_NEAREST_EMULATED");
         constants.add("CELERITAS_ATLAS_SIZE", "vec2(" + atlasWidth + ".0, " + atlasHeight + ".0)");
     }
