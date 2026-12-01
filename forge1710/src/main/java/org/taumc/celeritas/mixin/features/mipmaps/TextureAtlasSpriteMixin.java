@@ -1,9 +1,10 @@
 package org.taumc.celeritas.mixin.features.mipmaps;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import org.embeddedt.embeddium.api.util.ColorABGR;
 import org.embeddedt.embeddium.impl.render.chunk.sprite.SpriteTransparencyLevel;
-import org.embeddedt.embeddium.impl.util.color.ColorSRGB;
+import org.embeddedt.embeddium.impl.texture.MipmapStrategy;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -12,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.taumc.celeritas.impl.extensions.SpriteExtension;
 
+import java.nio.IntBuffer;
 import java.util.List;
 
 @Mixin(TextureAtlasSprite.class)
@@ -23,77 +25,51 @@ public abstract class TextureAtlasSpriteMixin implements SpriteExtension {
     @Final
     private String iconName;
 
+    @Shadow
+    protected int width;
+
+    @Shadow
+    protected int height;
+
     private SpriteTransparencyLevel embeddium$transparencyLevel = SpriteTransparencyLevel.TRANSLUCENT;
 
+    private MipmapStrategy celeritas$mipmapStrategy = MipmapStrategy.DEFAULT;
+
     @Inject(method = "generateMipmaps", at = @At("HEAD"))
-    private void processSprite(int level, CallbackInfo ci) {
-        if (this.framesTextureData.isEmpty() || this.framesTextureData.get(0) == null) {
-            return;
+    private void processSprite(int mipLevel, CallbackInfo ci) {
+        SpriteTransparencyLevel level = SpriteTransparencyLevel.OPAQUE;
+
+        for (int[][] frame : this.framesTextureData) {
+            if (frame != null && frame[0] != null) {
+                level = level.chooseNextLevel(SpriteTransparencyLevel.of(IntBuffer.wrap(frame[0]), frame[0].length));
+            }
         }
-        embeddium$processTransparentImages(this.framesTextureData.get(0)[0], level > 0 && !iconName.contains("leaves"));
+
+        this.embeddium$transparencyLevel = level;
+
+        // Only the block atlas is mipmapped.
+        this.celeritas$mipmapStrategy = mipLevel > 0 ? MipmapStrategy.choose(iconName, level) : MipmapStrategy.DEFAULT;
+
+        if (mipLevel > 0) {
+            for (int[][] frame : this.framesTextureData) {
+                if (frame != null && frame[0] != null) {
+                    this.celeritas$mipmapStrategy.fillHoles(IntBuffer.wrap(frame[0]), this.width, this.height);
+                }
+            }
+        }
     }
 
-    private void embeddium$processTransparentImages(int[] nativeImage, boolean shouldRewriteColors) {
-        // Calculate an average color from all pixels that are not completely transparent.
-        // This average is weighted based on the (non-zero) alpha value of the pixel.
-        float r = 0.0f;
-        float g = 0.0f;
-        float b = 0.0f;
+    @WrapOperation(method = "generateMipmaps", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/TextureUtil;generateMipmapData(II[[I)[[I"))
+    private int[][] celeritas$generateMipmaps(int levels, int width, int[][] frame, Operation<int[][]> original) {
+        if (frame[0] != null && width > 0) {
+            int[][] mips = this.celeritas$mipmapStrategy.generate(frame[0], width, frame[0].length / width, levels);
 
-        float totalWeight = 0.0f;
-
-        boolean hasTransparent = false;
-        boolean hasTranslucent = false;
-
-        for (int y = 0; y < nativeImage.length; y++) {
-            int color = nativeImage[y];
-            int alpha = ColorABGR.unpackAlpha(color);
-
-            // Ignore all fully-transparent pixels for the purposes of computing an average color.
-            if (alpha > 0) {
-                if(alpha < 255) {
-                    hasTranslucent = true;
-                }
-
-                if (shouldRewriteColors) {
-                    float weight = (float) alpha;
-
-                    // Make sure to convert to linear space so that we don't lose brightness.
-                    r += ColorSRGB.srgbToLinear(ColorABGR.unpackRed(color)) * weight;
-                    g += ColorSRGB.srgbToLinear(ColorABGR.unpackGreen(color)) * weight;
-                    b += ColorSRGB.srgbToLinear(ColorABGR.unpackBlue(color)) * weight;
-
-                    totalWeight += weight;
-                }
-            } else {
-                hasTransparent = true;
+            if (mips != null) {
+                return mips;
             }
         }
 
-        this.embeddium$transparencyLevel = SpriteTransparencyLevel.of(hasTransparent, hasTranslucent);
-
-        // Bail if none of the pixels are semi-transparent or we aren't supposed to rewrite colors.
-        if (!shouldRewriteColors || totalWeight == 0.0f) {
-            return;
-        }
-
-        r /= totalWeight;
-        g /= totalWeight;
-        b /= totalWeight;
-
-        // Convert that color in linear space back to sRGB.
-        // Use an alpha value of zero - this works since we only replace pixels with an alpha value of 0.
-        int averageColor = ColorSRGB.linearToSrgb(r, g, b, 0);
-
-        for (int y = 0; y < nativeImage.length; y++) {
-            int color = nativeImage[y];
-            int alpha = ColorABGR.unpackAlpha(color);
-
-            // Replace the color values of pixels which are fully transparent, since they have no color data.
-            if (alpha == 0) {
-                nativeImage[y] = averageColor;
-            }
-        }
+        return original.call(levels, width, frame);
     }
 
     @Override

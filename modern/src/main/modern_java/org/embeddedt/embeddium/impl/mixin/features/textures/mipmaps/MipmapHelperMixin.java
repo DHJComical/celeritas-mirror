@@ -1,10 +1,9 @@
 package org.embeddedt.embeddium.impl.mixin.features.textures.mipmaps;
 
 import net.minecraft.client.renderer.texture.MipmapGenerator;
+import org.embeddedt.embeddium.impl.texture.MipmapStrategy;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
-
-import static org.embeddedt.embeddium.impl.texture.MipmapHelper.weightedAverageColor;
 
 @Mixin(MipmapGenerator.class)
 public class MipmapHelperMixin {
@@ -14,9 +13,6 @@ public class MipmapHelperMixin {
      */
     @Overwrite
     private static int alphaBlend(int one, int two, int three, int four, boolean checkAlpha) {
-        // First blend horizontally, then blend vertically.
-        //
-        // This works well for the case where our change is the most impactful (grass side overlays)
-        return weightedAverageColor(weightedAverageColor(one, two), weightedAverageColor(three, four));
+        return MipmapStrategy.blend(one, two, three, four);
     }
 }

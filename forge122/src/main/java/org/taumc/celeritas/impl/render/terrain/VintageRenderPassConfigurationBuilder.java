@@ -113,13 +113,13 @@ public class VintageRenderPassConfigurationBuilder {
         Material solidMaterial, cutoutMaterial, cutoutMippedMaterial, translucentMaterial;
         solidMaterial = new Material(solidPass, AlphaCutoffParameter.ZERO, true);
         translucentMaterial = new Material(translucentPass, AlphaCutoffParameter.ZERO, true);
-        cutoutMippedMaterial = new Material(cutoutMippedPass, AlphaCutoffParameter.ONE_TENTH, true);
+        cutoutMippedMaterial = new Material(cutoutMippedPass, AlphaCutoffParameter.HALF, true);
 
         vanillaRenderStages.put(BlockRenderLayer.SOLID, solidPass);
         vanillaRenderStages.put(BlockRenderLayer.TRANSLUCENT, translucentPass);
 
         if (CeleritasVintage.options().performance.useRenderPassConsolidation) {
-            cutoutMaterial = new Material(cutoutMippedPass, AlphaCutoffParameter.ONE_TENTH, false);
+            cutoutMaterial = new Material(cutoutMippedPass, AlphaCutoffParameter.HALF, false);
             vanillaRenderStages.put(BlockRenderLayer.SOLID, cutoutMippedPass);
         } else {
             TerrainRenderPass cutoutPass;
@@ -130,7 +130,7 @@ public class VintageRenderPassConfigurationBuilder {
                     .useReverseOrder(false)
                     .build();
 
-            cutoutMaterial = new Material(cutoutPass, AlphaCutoffParameter.ONE_TENTH, false);
+            cutoutMaterial = new Material(cutoutPass, AlphaCutoffParameter.HALF, false);
             vanillaRenderStages.put(BlockRenderLayer.CUTOUT, cutoutPass);
             vanillaRenderStages.put(BlockRenderLayer.CUTOUT_MIPPED, cutoutMippedPass);
         }
@@ -148,7 +148,7 @@ public class VintageRenderPassConfigurationBuilder {
             if (!renderTypeToMaterialMap.containsKey(layer)) {
                 CeleritasVintage.logger().warn("Falling back to cutout-like behavior for custom block render layer '{}'", layer);
                 TerrainRenderPass pass = builderForRenderType(layer, vertexType, pipelineState).name(layer.name().toLowerCase(Locale.ROOT)).fragmentDiscard(true).useReverseOrder(false).build();
-                Material material = new Material(pass, AlphaCutoffParameter.ONE_TENTH, true);
+                Material material = new Material(pass, AlphaCutoffParameter.HALF, true);
                 vanillaRenderStages.put(layer, pass);
                 renderTypeToMaterialMap.put(layer, material);
             }

@@ -1,12 +1,13 @@
 package org.embeddedt.embeddium.impl.mixin.features.textures.mipmaps;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import org.embeddedt.embeddium.api.util.ColorARGB;
+import org.embeddedt.embeddium.impl.texture.MipmapStrategy;
 import org.embeddedt.embeddium.impl.util.NativeImageHelper;
-import org.embeddedt.embeddium.impl.util.color.ColorSRGB;
 import net.minecraft.client.Minecraft;
 //? if >=1.20
 import net.minecraft.client.renderer.texture.SpriteContents;
@@ -21,6 +22,8 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
+
+import java.nio.IntBuffer;
 
 /**
  * This Mixin is partially ported from Iris at <a href="https://github.com/IrisShaders/Iris/blob/41095ac23ea0add664afd1b85c414d1f1ed94066/src/main/java/net/coderbot/iris/mixin/bettermipmaps/MixinTextureAtlasSprite.java">MixinTextureAtlasSprite</a>.
@@ -52,6 +55,9 @@ public class SpriteContentsMixin implements SpriteTransparencyLevel.Holder {
     @Unique
     private SpriteTransparencyLevel embeddium$transparencyLevel;
 
+    @Unique
+    private MipmapStrategy celeritas$mipmapStrategy = MipmapStrategy.DEFAULT;
+
 
     private static int getMipmapLevels() {
         //? if >=1.19 {
@@ -71,111 +77,101 @@ public class SpriteContentsMixin implements SpriteTransparencyLevel.Holder {
     //? if >=1.20 {
     @Redirect(method = "/<init>/", at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/texture/SpriteContents;originalImage:Lcom/mojang/blaze3d/platform/NativeImage;", opcode = Opcodes.PUTFIELD))
     private void sodium$beforeGenerateMipLevels(SpriteContents instance, NativeImage nativeImage, @Local(ordinal = 0, argsOnly = true) ResourceLocation identifier) {
-        // Only fill in transparent colors if mipmaps are on and the texture name does not contain "leaves".
         // We're injecting after the "name" field has been set, so this is safe even though we're in a constructor.
-        embeddium$processTransparentImages(nativeImage, getMipmapLevels() > 0 && this.name.getPath().startsWith("block/") && !this.name.getPath().contains("leaves"));
+        celeritas$processSprite(nativeImage, this.name, getMipmapLevels() > 0 && this.name.getPath().startsWith("block/"));
 
         this.originalImage = nativeImage;
+    }
+
+    @WrapOperation(method = "increaseMipLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/MipmapGenerator;generateMipLevels([Lcom/mojang/blaze3d/platform/NativeImage;I)[Lcom/mojang/blaze3d/platform/NativeImage;"))
+    private NativeImage[] celeritas$generateMipmaps(NativeImage[] images, int levels, Operation<NativeImage[]> original) {
+        if (images.length == 1) {
+            NativeImage[] mips = celeritas$generateMipmaps(this.celeritas$mipmapStrategy, images[0], levels);
+
+            if (mips != null) {
+                return mips;
+            }
+        }
+
+        return original.call(images, levels);
     }
     //?} else if >=1.17 {
     /*@Redirect(method = "<init>", at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;name:Lnet/minecraft/resources/ResourceLocation;", opcode = Opcodes.PUTFIELD))
     private void sodium$beforeGenerateMipLevels(TextureAtlasSprite instance, ResourceLocation name, TextureAtlas pAtlas, TextureAtlasSprite.Info pSpriteInfo, int pMipLevel, int pStorageX, int pStorageY, int pX, int pY, NativeImage pImage) {
-        // Only fill in transparent colors if mipmaps are on and the texture name does not contain "leaves".
-        // We're injecting after the "name" field has been set, so this is safe even though we're in a constructor.
-        embeddium$processTransparentImages(pImage, getMipmapLevels() > 0 && !name.getPath().contains("leaves"));
+        celeritas$processSprite(pImage, name, getMipmapLevels() > 0);
 
         this.name = name;
     }
     *///?} else {
     /*@Redirect(method = "<init>", at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;info:Lnet/minecraft/client/renderer/texture/TextureAtlasSprite$Info;", opcode = Opcodes.PUTFIELD))
     private void sodium$beforeGenerateMipLevels(TextureAtlasSprite instance, TextureAtlasSprite.Info info, TextureAtlas pAtlas, TextureAtlasSprite.Info pSpriteInfo, int pMipLevel, int pStorageX, int pStorageY, int pX, int pY, NativeImage pImage) {
-        // Only fill in transparent colors if mipmaps are on and the texture name does not contain "leaves".
-        // We're injecting after the "name" field has been set, so this is safe even though we're in a constructor.
-        embeddium$processTransparentImages(pImage, getMipmapLevels() > 0 && !info.name().getPath().contains("leaves"));
+        celeritas$processSprite(pImage, info.name(), getMipmapLevels() > 0);
 
         this.info = info;
     }
     *///?}
 
+    //? if <1.20 {
+    /*@WrapOperation(method = "<init>", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/MipmapGenerator;generateMipLevels(Lcom/mojang/blaze3d/platform/NativeImage;I)[Lcom/mojang/blaze3d/platform/NativeImage;"))
+    private NativeImage[] celeritas$generateMipmaps(NativeImage image, int levels, Operation<NativeImage[]> original) {
+        NativeImage[] mips = celeritas$generateMipmaps(this.celeritas$mipmapStrategy, image, levels);
+
+        return mips != null ? mips : original.call(image, levels);
+    }
+    *///?}
+
     /**
-     * Fixes a common issue in image editing programs where fully transparent pixels are saved with fully black colors.
-     *
-     * This causes issues with mipmapped texture filtering, since the black color is used to calculate the final color
-     * even though the alpha value is zero. While ideally it would be disregarded, we do not control that. Instead,
-     * this code tries to calculate a decent average color to assign to these fully-transparent pixels so that their
-     * black color does not leak over into sampling.
+     * @return the levels, with {@code image} at index 0, or null if vanilla's generation should be used
      */
     @Unique
-    private void embeddium$processTransparentImages(NativeImage nativeImage, boolean shouldRewriteColors) {
-        final long ppPixel = NativeImageHelper.getPointerRGBA(nativeImage);
-        final int pixelCount = nativeImage.getHeight() * nativeImage.getWidth();
-
-        // Calculate an average color from all pixels that are not completely transparent.
-        // This average is weighted based on the (non-zero) alpha value of the pixel.
-        float r = 0.0f;
-        float g = 0.0f;
-        float b = 0.0f;
-
-        float totalWeight = 0.0f;
-
-        boolean hasTransparent = false;
-        boolean hasTranslucent = false;
-
-        for (int pixelIndex = 0; pixelIndex < pixelCount; pixelIndex++) {
-            long pPixel = ppPixel + (pixelIndex * 4);
-
-            int color = MemoryUtil.memGetInt(pPixel);
-            int alpha = ColorARGB.unpackAlpha(color);
-
-            // Ignore all fully-transparent pixels for the purposes of computing an average color.
-            if (alpha > 0) {
-                if(alpha < 255) {
-                    hasTranslucent = true;
-                }
-
-                if (shouldRewriteColors) {
-                    float weight = (float) alpha;
-
-                    // Make sure to convert to linear space so that we don't lose brightness.
-                    r += ColorSRGB.srgbToLinear(ColorARGB.unpackRed(color)) * weight;
-                    g += ColorSRGB.srgbToLinear(ColorARGB.unpackGreen(color)) * weight;
-                    b += ColorSRGB.srgbToLinear(ColorARGB.unpackBlue(color)) * weight;
-
-                    totalWeight += weight;
-                }
-            } else {
-                hasTransparent = true;
-            }
+    private static NativeImage[] celeritas$generateMipmaps(MipmapStrategy strategy, NativeImage image, int levels) {
+        if (strategy == MipmapStrategy.DEFAULT || image.format() != NativeImage.Format.RGBA) {
+            return null;
         }
 
-        this.embeddium$transparencyLevel = SpriteTransparencyLevel.of(hasTransparent, hasTranslucent);
+        int width = image.getWidth();
+        int height = image.getHeight();
+        int[] base = new int[width * height];
+        celeritas$pixels(image).get(base);
 
-        // Bail if none of the pixels are semi-transparent or we aren't supposed to rewrite colors.
-        // We can also bail if the transparency level is OPAQUE, since it indicates none of the pixels
-        // will need to be overwritten.
-        if (!shouldRewriteColors || this.embeddium$transparencyLevel == SpriteTransparencyLevel.OPAQUE || totalWeight == 0.0f) {
-            return;
+        int[][] mips = strategy.generate(base, width, height, levels);
+
+        if (mips == null) {
+            return null;
         }
 
-        r /= totalWeight;
-        g /= totalWeight;
-        b /= totalWeight;
+        NativeImage[] result = new NativeImage[mips.length];
+        result[0] = image;
 
-        // Convert that color in linear space back to sRGB.
-        // Use an alpha value of zero - this works since we only replace pixels with an alpha value of 0.
-        int averageColor = ColorSRGB.linearToSrgb(r, g, b, 0);
-
-        for (int pixelIndex = 0; pixelIndex < pixelCount; pixelIndex++) {
-            long pPixel = ppPixel + (pixelIndex * 4);
-
-            int color = MemoryUtil.memGetInt(pPixel);
-            int alpha = ColorARGB.unpackAlpha(color);
-
-            // Replace the color values of pixels which are fully transparent, since they have no color data.
-            if (alpha == 0) {
-                MemoryUtil.memPutInt(pPixel, averageColor);
-            }
+        for (int level = 1; level < mips.length; level++) {
+            result[level] = new NativeImage(width >> level, height >> level, false);
+            MemoryUtil.memIntBuffer(NativeImageHelper.getPointerRGBA(result[level]), mips[level].length).put(mips[level]);
         }
+
+        return result;
+    }
+
+    /**
+     * Classifies the sprite's transparency and, if {@code fillHoles} is set, fills its fully transparent pixels.
+     */
+    @Unique
+    private void celeritas$processSprite(NativeImage image, ResourceLocation name, boolean fillHoles) {
+        IntBuffer pixels = celeritas$pixels(image);
+        int width = image.getWidth();
+        int height = image.getHeight();
+
+        this.embeddium$transparencyLevel = SpriteTransparencyLevel.of(pixels, width * height);
+        this.celeritas$mipmapStrategy = getMipmapLevels() > 0 && name.getPath().startsWith("block/")
+                ? MipmapStrategy.choose(name.getPath(), this.embeddium$transparencyLevel) : MipmapStrategy.DEFAULT;
+
+        if (fillHoles) {
+            this.celeritas$mipmapStrategy.fillHoles(pixels, width, height);
+        }
+    }
+
+    @Unique
+    private static IntBuffer celeritas$pixels(NativeImage image) {
+        return MemoryUtil.memIntBuffer(NativeImageHelper.getPointerRGBA(image), image.getWidth() * image.getHeight());
     }
 
     @Override

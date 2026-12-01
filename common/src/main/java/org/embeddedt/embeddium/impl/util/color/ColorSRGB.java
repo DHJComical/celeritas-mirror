@@ -90,7 +90,7 @@ public class ColorSRGB {
      * @param c The linear RGB component (0.0 to 1.0)
      * @return The non-linear SRGB8 component (0 to 255)
      */
-    private static int linearToSrgb(float c) {
+    public static int linearToSrgb(float c) {
         int inputBits = Float.floatToRawIntBits(clampLinearInput(c));
         int entry = TO_SRGB8_TABLE[((inputBits - MIN_BITS) >> 20)];
 

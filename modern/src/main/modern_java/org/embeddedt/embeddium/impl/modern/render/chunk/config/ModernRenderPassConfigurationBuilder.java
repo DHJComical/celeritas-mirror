@@ -156,7 +156,7 @@ public class ModernRenderPassConfigurationBuilder {
         Material solidMaterial, cutoutMaterial, cutoutMippedMaterial, translucentMaterial, tripwireMaterial;
         solidMaterial = new Material(solidPass, AlphaCutoffParameter.ZERO, true);
         translucentMaterial = new Material(translucentPass, AlphaCutoffParameter.ZERO, true);
-        cutoutMippedMaterial = new Material(cutoutMippedPass, AlphaCutoffParameter.ONE_TENTH, true);
+        cutoutMippedMaterial = new Material(cutoutMippedPass, AlphaCutoffParameter.HALF, true);
 
         vanillaRenderStages.put(RenderType.solid(), solidPass);
         vanillaRenderStages.put(RenderType.translucent(), translucentPass);
@@ -167,7 +167,7 @@ public class ModernRenderPassConfigurationBuilder {
         //?}
 
         if(Celeritas.options().performance.useRenderPassConsolidation) {
-            cutoutMaterial = new Material(cutoutMippedPass, AlphaCutoffParameter.ONE_TENTH, false);
+            cutoutMaterial = new Material(cutoutMippedPass, AlphaCutoffParameter.HALF, false);
             // Render cutout immediately after solid geometry
             vanillaRenderStages.put(RenderType.solid(), cutoutMippedPass);
         } else {
@@ -179,7 +179,7 @@ public class ModernRenderPassConfigurationBuilder {
                     .useReverseOrder(false)
                     .build();
 
-            cutoutMaterial = new Material(cutoutPass, AlphaCutoffParameter.ONE_TENTH, false);
+            cutoutMaterial = new Material(cutoutPass, AlphaCutoffParameter.HALF, false);
             vanillaRenderStages.put(RenderType.cutout(), cutoutPass);
             vanillaRenderStages.put(RenderType.cutoutMipped(), cutoutMippedPass);
         }
