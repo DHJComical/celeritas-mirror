@@ -7,9 +7,11 @@ import org.embeddedt.embeddium.impl.gl.shader.GlShader;
 import org.embeddedt.embeddium.impl.gl.shader.ShaderConstants;
 import org.embeddedt.embeddium.impl.gl.shader.ShaderParser;
 import org.embeddedt.embeddium.impl.gl.shader.ShaderType;
+import org.taumc.celeritas.lwjgl.GLExtension;
 
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
@@ -44,7 +46,7 @@ public class ShaderLoader {
         };
     }
 
-    private static final Pattern VERSION_DIRECTIVE = Pattern.compile("^#version.*$", Pattern.MULTILINE);
+    private static final Pattern VERSION_DIRECTIVE = Pattern.compile("^#version\\s+(\\d+).*$", Pattern.MULTILINE);
     private static final Pattern IN_PARAM = Pattern.compile("^in ", Pattern.MULTILINE);
     private static final Pattern OUT_PARAM = Pattern.compile("^out ", Pattern.MULTILINE);
     private static final String LEGACY_PREAMBLE = String.join("\n",
@@ -59,20 +61,45 @@ public class ShaderLoader {
         return !LWJGL.isOpenGLVersionSupported(3, 2);
     }
 
+    /**
+     * {@return whether {@link #useLegacyGlsl() legacy} shaders are rewritten to GLSL 1.20 with {@code LEGACY} defined,
+     * relying on {@code EXT_gpu_shader4}} Otherwise, legacy shaders are lowered to GLSL 1.30, which has everything the
+     * terrain shaders need except texture buffers. GL 3.0 made the extension core, so some GL 3.0/3.1 drivers don't
+     * advertise it.
+     */
+    public static boolean useGlsl120() {
+        return useLegacyGlsl() && (!LWJGL.isOpenGLVersionSupported(3, 0) || LWJGL.isExtensionSupported(GLExtension.EXT_gpu_shader4));
+    }
+
     public static String downgradeIfNeeded(ShaderType type, String shaderSource) {
-        if (useLegacyGlsl()) {
-            if (type != ShaderType.VERTEX && type != ShaderType.FRAGMENT) {
-                throw new IllegalStateException("Cannot load non-vertex/fragment shader on old GL");
-            }
-            shaderSource = VERSION_DIRECTIVE.matcher(shaderSource).replaceFirst(LEGACY_PREAMBLE);
-            if (type == ShaderType.VERTEX) {
-                shaderSource = IN_PARAM.matcher(shaderSource).replaceAll("attribute ");
-            } else {
-                shaderSource = IN_PARAM.matcher(shaderSource).replaceAll("varying ");
-            }
-            shaderSource = OUT_PARAM.matcher(shaderSource).replaceAll("varying ");
+        if (!useLegacyGlsl()) {
+            return shaderSource;
         }
-        return shaderSource;
+
+        if (type != ShaderType.VERTEX && type != ShaderType.FRAGMENT) {
+            throw new IllegalStateException("Cannot load non-vertex/fragment shader on old GL");
+        }
+
+        return useGlsl120() ? downgradeToGlsl120(type, shaderSource) : capGlslVersion(shaderSource, 130);
+    }
+
+    private static String downgradeToGlsl120(ShaderType type, String shaderSource) {
+        shaderSource = VERSION_DIRECTIVE.matcher(shaderSource).replaceFirst(LEGACY_PREAMBLE);
+        shaderSource = IN_PARAM.matcher(shaderSource).replaceAll(type == ShaderType.VERTEX ? "attribute " : "varying ");
+        return OUT_PARAM.matcher(shaderSource).replaceAll("varying ");
+    }
+
+    /**
+     * Lowers the {@code #version} directive to the given version. Shaders that already target it or older are unchanged.
+     */
+    private static String capGlslVersion(String shaderSource, int maxVersion) {
+        Matcher version = VERSION_DIRECTIVE.matcher(shaderSource);
+
+        if (!version.find() || Integer.parseInt(version.group(1)) <= maxVersion) {
+            return shaderSource;
+        }
+
+        return version.replaceFirst("#version " + maxVersion);
     }
 
     public static String getShaderSource(String name) {

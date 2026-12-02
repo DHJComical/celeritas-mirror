@@ -47,7 +47,7 @@ public enum TextureBufferFunctions {
     }
 
     public static TextureBufferFunctions pickBest(RenderDevice device) {
-        // Below GL 3.2 the terrain shaders are GLSL 1.20, which can only sample texture buffers through EXT_gpu_shader4
+        // Below GL 3.2 the terrain shaders are GLSL 1.20 or 1.30, which can only sample texture buffers through EXT_gpu_shader4
         if (!LWJGL.isOpenGLVersionSupported(3, 2) && !LWJGL.isExtensionSupported(GLExtension.EXT_gpu_shader4)) {
             return NONE;
         }

@@ -41,8 +41,9 @@ public abstract class ShaderChunkRenderer implements ChunkRenderer {
         this.device = device;
         this.environment = new ChunkShaderEnvironment(fogService);
         this.renderPassConfiguration = renderPassConfiguration;
-        this.enableLegacyGLPatches = ShaderLoader.useLegacyGlsl();
-        if (this.enableLegacyGLPatches) {
+        // GLSL 1.30 needs none of the 1.20 patches
+        this.enableLegacyGLPatches = ShaderLoader.useGlsl120();
+        if (ShaderLoader.useLegacyGlsl()) {
             LOGGER.warn("System does not support modern GLSL, will attempt to patch terrain shaders");
         }
     }
