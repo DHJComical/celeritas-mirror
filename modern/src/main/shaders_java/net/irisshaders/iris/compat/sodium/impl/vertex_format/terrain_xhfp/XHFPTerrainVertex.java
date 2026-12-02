@@ -8,6 +8,8 @@ import net.irisshaders.iris.modern.materialmap.QuadAppearanceProvider;
 import net.irisshaders.iris.modern.materialmap.QuadAppearanceProviders;
 import net.irisshaders.iris.modern.materialmap.ShapeEquivalence;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
+import net.irisshaders.iris.vertices.NormalHelper;
+import net.irisshaders.iris.vertices.views.QuadView;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import org.embeddedt.embeddium.impl.model.quad.BakedQuadView;
@@ -17,6 +19,8 @@ import org.embeddedt.embeddium.impl.render.chunk.terrain.material.Material;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexEncoder;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.impl.QuadRelativeChunkVertex;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
+import org.lwjgl.system.MemoryUtil;
 import org.taumc.celeritas.shaders.CeleritasShaders;
 
 import java.util.Objects;
@@ -49,7 +53,13 @@ public class XHFPTerrainVertex implements ChunkVertexEncoder, ContextAwareChunkV
     private BlockState memoAppearanceState;
     private short memoBlockId;
 
-    private final QuadRelativeChunkVertex.Encoder baseEncoder = XHFPModelVertexType.BASE_VERTEX_TYPE.createEncoder();
+    private final QuadRelativeChunkVertex.Encoder baseEncoder = XHFPModelVertexType.BASE_VERTEX_TYPE.createEncoder(XHFPModelVertexType.HEADER_STRIDE);
+    private final VertexQuadView quadView = new VertexQuadView();
+    private final Vector3f normal = new Vector3f();
+
+    private static final int TANGENT_OFFSET = XHFPModelVertexType.HEADER_FORMAT.getAttribute(XHFPModelVertexType.TANGENT).getPointer();
+    private static final int NORMAL_OFFSET = XHFPModelVertexType.HEADER_FORMAT.getAttribute(XHFPModelVertexType.NORMAL).getPointer();
+    private static final int MID_TEX_COORD_HIGH_OFFSET = XHFPModelVertexType.HEADER_FORMAT.getAttribute(XHFPModelVertexType.MID_TEX_COORD_HIGH).getPointer();
 
     private static final ClassValue<AtomicBoolean> GET_APPEARANCE_CRASHED = new ClassValue<>() {
         @Override
@@ -187,7 +197,37 @@ public class XHFPTerrainVertex implements ChunkVertexEncoder, ContextAwareChunkV
 				| ((renderType & 1) << 11)
 				| ((blockId & 0xFFFF) << 12);
 
+		this.writeQuadInputs(ptr, vertices);
+
 		return baseEncoder.writeQuad(ptr, material, vertices, chunkId, extension);
+	}
+
+	private void writeQuadInputs(long ptr, Vertex[] vertices) {
+		var quad = this.quadView;
+		var normal = this.normal;
+		quad.vertices = vertices;
+		NormalHelper.computeFaceNormal(normal, quad);
+		int tangent = NormalHelper.computeTangent(normal.x, normal.y, normal.z, quad);
+		quad.vertices = null;
+
+		float uSum = 0, vSum = 0;
+
+		for (var vertex : vertices) {
+			uSum += vertex.u;
+			vSum += vertex.v;
+		}
+
+		int midU = QuadRelativeChunkVertex.quantizeTexture(uSum * 0.25f);
+		int midV = QuadRelativeChunkVertex.quantizeTexture(vSum * 0.25f);
+
+		MemoryUtil.memPutInt(ptr + TANGENT_OFFSET, tangent);
+		MemoryUtil.memPutInt(ptr + NORMAL_OFFSET, packSnorm8(normal.x) | (packSnorm8(normal.y) << 8) | (packSnorm8(normal.z) << 16)
+				| ((midU & 0xF) << 24) | ((midV & 0xF) << 28));
+		MemoryUtil.memPutInt(ptr + MID_TEX_COORD_HIGH_OFFSET, (midU >>> 4) | ((midV >>> 4) << 16));
+	}
+
+	private static int packSnorm8(float value) {
+		return Math.round(Math.max(-1.0f, Math.min(1.0f, value)) * 127.0f) & 0xFF;
 	}
 
 	/**
@@ -196,5 +236,34 @@ public class XHFPTerrainVertex implements ChunkVertexEncoder, ContextAwareChunkV
 	 */
 	private static int encodeBlockOffset(int originBlock, int localPos) {
 		return Math.max(0, Math.min(3, originBlock - (localPos & 15) + 1));
+	}
+
+	private static final class VertexQuadView implements QuadView {
+		Vertex[] vertices;
+
+		@Override
+		public float x(int index) {
+			return this.vertices[index].x;
+		}
+
+		@Override
+		public float y(int index) {
+			return this.vertices[index].y;
+		}
+
+		@Override
+		public float z(int index) {
+			return this.vertices[index].z;
+		}
+
+		@Override
+		public float u(int index) {
+			return this.vertices[index].u;
+		}
+
+		@Override
+		public float v(int index) {
+			return this.vertices[index].v;
+		}
 	}
 }

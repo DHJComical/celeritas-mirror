@@ -100,10 +100,30 @@ public class QuadRelativeChunkVertex implements ChunkVertexType {
         return new Encoder();
     }
 
+    /**
+     * The encoder writes only the first {@link #HEADER_STRIDE} bytes of each header, leaving the rest to the caller.
+     */
+    public Encoder createEncoder(int headerStride) {
+        if (headerStride < HEADER_STRIDE || headerStride % 4 != 0) {
+            throw new IllegalArgumentException("Invalid header stride " + headerStride);
+        }
+
+        return new Encoder(headerStride);
+    }
+
     public static final class Encoder implements ChunkVertexEncoder {
+        private final int headerStride;
         private final int[] positions = new int[12];
         private final int[] origin = new int[3];
         private int shift;
+
+        public Encoder() {
+            this(HEADER_STRIDE);
+        }
+
+        private Encoder(int headerStride) {
+            this.headerStride = headerStride;
+        }
 
         @Override
         public long writePrimitive(long ptr, Material material, Vertex[] vertices, int sectionIndex) {
@@ -175,7 +195,7 @@ public class QuadRelativeChunkVertex implements ChunkVertexType {
 
             float uCenter = uSum * 0.25f * TEXTURE_SCALE;
             float vCenter = vSum * 0.25f * TEXTURE_SCALE;
-            long vertexPtr = ptr + HEADER_STRIDE;
+            long vertexPtr = ptr + this.headerStride;
 
             for (int i = 0; i < 4; i++) {
                 var vertex = vertices[i];
@@ -242,6 +262,10 @@ public class QuadRelativeChunkVertex implements ChunkVertexType {
 
     static int encodeOffset(int position, int origin, int shift) {
         return Math.max(0, Math.min(OFFSET_MAX, roundToShift(position, shift) - (originUnits(origin) >> shift)));
+    }
+
+    public static int quantizeTexture(float value) {
+        return Math.max(0, Math.min(TEXTURE_MAX, Math.round(value * TEXTURE_SCALE)));
     }
 
     static int quantizeTexture(float value, float center) {

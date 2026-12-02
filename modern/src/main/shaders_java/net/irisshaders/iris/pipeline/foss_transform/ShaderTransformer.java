@@ -535,6 +535,10 @@ public class ShaderTransformer {
             layout.header().format().getAttributes().forEach(attribute -> storedNames.add(attribute.getName()));
         }
 
+        Map<String, String> storedDecoders = parameters.vertexType instanceof XHFPModelVertexType
+                ? XHFPModelVertexType.STORED_QUAD_INPUTS
+                : Map.of();
+
         for (var entry : QUAD_INPUTS.entrySet()) {
             String name = entry.getKey();
 
@@ -548,9 +552,10 @@ public class ShaderTransformer {
                 continue;
             }
 
+            String value = storedDecoders.getOrDefault(name, entry.getValue().getValue());
             translationUnit.removeVariable(name);
             translationUnit.injectVariable(declaredType + " " + name + ";");
-            translationUnit.prependMain(name + " = " + declaredType.adapt(entry.getValue().getValue(), entry.getValue().getKey()) + ";");
+            translationUnit.prependMain(name + " = " + declaredType.adapt(value, entry.getValue().getKey()) + ";");
         }
     }
 
