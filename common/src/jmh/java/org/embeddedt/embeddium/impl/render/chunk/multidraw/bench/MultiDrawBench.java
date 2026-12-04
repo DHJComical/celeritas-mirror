@@ -75,6 +75,7 @@ public class MultiDrawBench {
         public SyntheticWorld syntheticWorld;
         public SectionLattice lattice;
         public CameraTransform camera;
+        public BatchAssembler assembler;
 
         public SortedRenderLists[] frames;
 
@@ -85,6 +86,8 @@ public class MultiDrawBench {
         @Setup
         public void setup() {
             BenchPlatform.ensureInitialized();
+
+            this.assembler = new BatchAssembler(RenderDevice.INSTANCE);
 
             this.syntheticWorld = new SyntheticWorld(this.world, this.renderDistance, SyntheticWorld.DEFAULT_SEED,
                     this.caveWidth, true, 0.0D, false, false);
@@ -246,7 +249,7 @@ public class MultiDrawBench {
                 continue;
             }
 
-            var batch = BatchAssembler.fillRegion(region, storage, renderList, camera, pass, useBlockFaceCulling);
+            var batch = state.assembler.fillRegion(region, storage, renderList, camera, pass, useBlockFaceCulling);
 
             if (batch != null) {
                 commands += batch.size();

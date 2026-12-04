@@ -1,8 +1,6 @@
 package org.embeddedt.embeddium.impl.render.chunk.multidraw;
 
-import org.embeddedt.embeddium.impl.gl.device.CommandList;
-import org.embeddedt.embeddium.impl.gl.device.DirectMultiDrawBatch;
-import org.embeddedt.embeddium.impl.gl.device.MultiDrawBatch;
+import org.embeddedt.embeddium.impl.gl.device.*;
 import org.embeddedt.embeddium.impl.gl.tessellation.GlTessellation;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.ChunkPrimitiveType;
@@ -25,11 +23,24 @@ public final class BatchAssembler {
      */
     private static final int MASK_NOT_UNIFORM = -1;
 
-    private BatchAssembler() {
+    private final boolean prefersIndirect;
+
+    public BatchAssembler(RenderDevice device) {
+        // Mesa's radeonsi driver enables glthread by default, which copies every direct multidraw's command arrays
+        // (16 bytes per draw) into 8 KiB batches. A region's draw fills about one batch, so the render thread ends up
+        // waiting on the driver thread, whereas an indirect draw is one small fixed-size command. While that wait
+        // doesn't technically burn CPU cycles, it prevents the game from making progress on other client-side tasks,
+        // so it's more efficient to use indirect draws and eat the small GPU-side cost they have.
+        this.prefersIndirect = device.getDeviceFunctions().multiDrawIndirectFunctions().isSupported()
+                && device.getDriverInfo().isMesa() && device.getDriverInfo().getVendor().equals("AMD");
     }
 
-    private static MultiDrawBatch createBatch(int capacity) {
-        return new DirectMultiDrawBatch(capacity);
+    private MultiDrawBatch createBatch(int capacity) {
+        if (this.prefersIndirect) {
+            return new IndirectMultiDrawBatch(capacity);
+        } else {
+            return new DirectMultiDrawBatch(capacity);
+        }
     }
 
     /**
@@ -38,7 +49,7 @@ public final class BatchAssembler {
      *
      * @param useBlockFaceCulling whether the caller wants face culling; already false for sorted passes
      */
-    public static MultiDrawBatch fillRegion(RenderRegion region,
+    public MultiDrawBatch fillRegion(RenderRegion region,
                                   SectionRenderDataStorage storage,
                                   ChunkRenderList renderList,
                                   CameraTransform camera,
@@ -102,7 +113,7 @@ public final class BatchAssembler {
         GlTessellation getTessellation(CommandList commandList, RenderRegion region, TerrainRenderPass pass);
     }
 
-    public static CachedBatch createCachedBatch(RenderRegion region,
+    public CachedBatch createCachedBatch(RenderRegion region,
                                                 SectionRenderDataStorage storage,
                                                 ChunkRenderList renderList,
                                                 CameraTransform camera,

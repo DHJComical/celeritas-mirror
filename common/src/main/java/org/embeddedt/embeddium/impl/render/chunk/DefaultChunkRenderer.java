@@ -51,6 +51,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
             .build();
 
     private final GlStateService glState;
+    private final BatchAssembler batchAssembler;
 
     private TerrainRenderPass currentRenderPass;
     private GlVertexFormat currentVertexFormat;
@@ -59,6 +60,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         super(device, renderPassConfiguration, fogService);
 
         this.glState = glState;
+        this.batchAssembler = new BatchAssembler(device);
 
         this.sharedIndexBuffers = new Reference2ReferenceOpenHashMap<>();
     }
@@ -202,7 +204,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
 
         if (cached == null || !cached.isValidFor(renderList.getSectionsWithGeometry(), renderList.getSectionsWithGeometryCount(),
                 occlusionCamera.intX, occlusionCamera.intY, occlusionCamera.intZ)) {
-            cached = BatchAssembler.createCachedBatch(region, storage, renderList, occlusionCamera, renderPass,
+            cached = this.batchAssembler.createCachedBatch(region, storage, renderList, occlusionCamera, renderPass,
                     useBlockFaceCulling, commandList, this.tessellationProvider);
 
             storage.storeCachedMultiDrawBatch(cacheParams, cached);
