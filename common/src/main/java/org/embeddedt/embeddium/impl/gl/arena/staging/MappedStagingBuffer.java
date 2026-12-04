@@ -31,6 +31,8 @@ public class MappedStagingBuffer implements StagingBuffer {
     private final List<CopyCommand> pendingCopies = new ArrayList<>();
     private final PriorityQueue<FencedMemoryRegion> fencedRegions = new ObjectArrayFIFOQueue<>();
 
+    private int unfencedBytes = 0;
+
     private int start = 0;
     private int pos = 0;
 
@@ -108,15 +110,11 @@ public class MappedStagingBuffer implements StagingBuffer {
             commandList.flushMappedRange(this.mappedBuffer.map, this.start, this.pos - this.start);
         }
 
-        int bytes = 0;
-
         for (CopyCommand command : consolidateCopies(this.pendingCopies)) {
-            bytes += command.bytes;
+            this.unfencedBytes += command.bytes;
 
             commandList.copyBufferSubData(this.mappedBuffer.buffer, command.buffer, command.readOffset, command.writeOffset, command.bytes);
         }
-
-        this.fencedRegions.enqueue(new FencedMemoryRegion(commandList.createFence(), bytes));
 
         this.start = this.pos;
     }
@@ -160,6 +158,14 @@ public class MappedStagingBuffer implements StagingBuffer {
 
     @Override
     public void flip() {
+        if (this.unfencedBytes > 0) {
+            try (CommandList commandList = RenderDevice.INSTANCE.createCommandList()) {
+                this.fencedRegions.enqueue(new FencedMemoryRegion(commandList.createFence(), this.unfencedBytes));
+            }
+
+            this.unfencedBytes = 0;
+        }
+
         while (!this.fencedRegions.isEmpty()) {
             var region = this.fencedRegions.first();
             var fence = region.fence();
