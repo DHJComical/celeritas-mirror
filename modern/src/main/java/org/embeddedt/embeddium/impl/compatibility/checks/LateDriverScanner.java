@@ -3,7 +3,7 @@ package org.embeddedt.embeddium.impl.compatibility.checks;
 import org.embeddedt.embeddium.impl.compatibility.workarounds.nvidia.NvidiaDriverVersion;
 import net.minecraft.Util;
 import net.minecraft.network.chat.Component;
-import org.embeddedt.embeddium.impl.compatibility.environment.GLContextInfo;
+import org.embeddedt.embeddium.impl.gl.device.GlDriverInfo;
 import org.embeddedt.embeddium.impl.util.ComponentUtil;
 import org.lwjgl.opengl.ARBDebugOutput;
 import org.lwjgl.opengl.GL11;
@@ -39,16 +39,16 @@ public class LateDriverScanner {
     }
 
     private static void checkContextImplementation() {
-        GLContextInfo driver = GLContextInfo.create();
+        GlDriverInfo driver = GlDriverInfo.query();
 
-        if (driver == null) {
+        if (!driver.isComplete()) {
             LOGGER.warn("Could not retrieve identifying strings for OpenGL implementation");
             return;
         }
 
-        LOGGER.info("OpenGL Vendor: {}", driver.vendor());
-        LOGGER.info("OpenGL Renderer: {}", driver.renderer());
-        LOGGER.info("OpenGL Version: {}", driver.version());
+        LOGGER.info("OpenGL Vendor: {}", driver.getVendor());
+        LOGGER.info("OpenGL Renderer: {}", driver.getRenderer());
+        LOGGER.info("OpenGL Version: {}", driver.getVersion());
 
         if (!isSupportedNvidiaDriver(driver)) {
             LOGGER.error("The NVIDIA graphics driver appears to be out of date. This will likely cause severe " +
@@ -56,7 +56,7 @@ public class LateDriverScanner {
                     "the latest version (version 536.23 or newer).");
         }
 
-        if (driver.vendor() != null && driver.vendor().contains("NVIDIA")) {
+        if (driver.getVendor().contains("NVIDIA")) {
             LOGGER.warn("Enabling secondary workaround for NVIDIA threaded optimizations");
             // https://github.com/godotengine/godot/issues/33969#issuecomment-917846774
             // Attempt to force the driver to disable its submission thread by enabling the synchronous debug output
@@ -70,7 +70,7 @@ public class LateDriverScanner {
     // The way which NVIDIA tries to detect the Minecraft process could not be circumvented until fairly recently
     // So we require that an up-to-date graphics driver is installed so that our workarounds can disable the Threaded
     // Optimizations driver hack.
-    private static boolean isSupportedNvidiaDriver(GLContextInfo driver) {
+    private static boolean isSupportedNvidiaDriver(GlDriverInfo driver) {
         // The Linux driver has two separate branches which have overlapping version numbers, despite also having
         // different feature sets. As a result, we can't reliably determine which Linux drivers are broken...
         if (Util.getPlatform() != Util.OS.WINDOWS) {

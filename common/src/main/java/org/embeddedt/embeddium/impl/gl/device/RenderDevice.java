@@ -19,4 +19,6 @@ public interface RenderDevice {
     void makeInactive();
 
     DeviceFunctions getDeviceFunctions();
+
+    GlDriverInfo getDriverInfo();
 }

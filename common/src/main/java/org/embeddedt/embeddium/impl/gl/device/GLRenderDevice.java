@@ -21,6 +21,7 @@ public class GLRenderDevice implements RenderDevice {
     private final DrawCommandList drawCommandList = new ImmediateDrawCommandList();
 
     private final DeviceFunctions functions = new DeviceFunctions(this);
+    private final GlDriverInfo driverInfo = GlDriverInfo.query();
 
     private boolean isActive;
     private GlTessellation activeTessellation;
@@ -63,6 +64,11 @@ public class GLRenderDevice implements RenderDevice {
     @Override
     public DeviceFunctions getDeviceFunctions() {
         return this.functions;
+    }
+
+    @Override
+    public GlDriverInfo getDriverInfo() {
+        return this.driverInfo;
     }
 
     private void checkDeviceActive() {
@@ -274,7 +280,8 @@ public class GLRenderDevice implements RenderDevice {
 
         @Override
         public void multiDrawElementsIndirect(GlBuffer indirectBuffer, int count, GlPrimitiveType primitiveType, GlIndexType indexType) {
-            LWJGL.glMultiDrawElementsIndirect(primitiveType.getId(), indexType.getFormatId(), 0, count, 0);
+            GLRenderDevice.this.functions.multiDrawIndirectFunctions()
+                    .multiDrawElementsIndirect(primitiveType.getId(), indexType.getFormatId(), 0, count, 0);
         }
 
         @Override

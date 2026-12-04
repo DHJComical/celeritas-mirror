@@ -8,18 +8,22 @@ import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
 public record DeviceFunctions(BufferCopyFunctions bufferCopyFunctions,
                               BufferMapRangeFunctions bufferMapRangeFunctions,
                               TextureBufferFunctions textureBufferFunctions,
+                              MultiDrawIndirectFunctions multiDrawIndirectFunctions,
                               int maxTextureBufferTexels) {
     public DeviceFunctions(RenderDevice device) {
         this(
                 BufferCopyFunctions.pickBest(device),
                 BufferMapRangeFunctions.pickBest(device),
-                TextureBufferFunctions.pickBest(device)
+                TextureBufferFunctions.pickBest(device),
+                MultiDrawIndirectFunctions.pickBest(device)
         );
     }
 
     private DeviceFunctions(BufferCopyFunctions bufferCopyFunctions,
                             BufferMapRangeFunctions bufferMapRangeFunctions,
-                            TextureBufferFunctions textureBufferFunctions) {
-        this(bufferCopyFunctions, bufferMapRangeFunctions, textureBufferFunctions, textureBufferFunctions.queryMaxTexels());
+                            TextureBufferFunctions textureBufferFunctions,
+                            MultiDrawIndirectFunctions multiDrawIndirectFunctions) {
+        this(bufferCopyFunctions, bufferMapRangeFunctions, textureBufferFunctions, multiDrawIndirectFunctions,
+                textureBufferFunctions.queryMaxTexels());
     }
 }

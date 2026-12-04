@@ -1,6 +1,6 @@
 package org.embeddedt.embeddium.impl.compatibility.workarounds.nvidia;
 
-import org.embeddedt.embeddium.impl.compatibility.environment.GLContextInfo;
+import org.embeddedt.embeddium.impl.gl.device.GlDriverInfo;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
 
@@ -11,12 +11,12 @@ public record NvidiaDriverVersion(int major, int minor) {
     private static final Pattern PATTERN = Pattern.compile("^.*NVIDIA (?<major>\\d+)\\.(?<minor>\\d+)(?<suffix>\\.\\d+)?$");
 
     @Nullable
-    public static NvidiaDriverVersion tryParse(GLContextInfo driver) {
-        if (!Objects.equals(driver.vendor(), "NVIDIA Corporation")) {
+    public static NvidiaDriverVersion tryParse(GlDriverInfo driver) {
+        if (!Objects.equals(driver.getVendor(), "NVIDIA Corporation")) {
             return null;
         }
 
-        var matcher = PATTERN.matcher(driver.version());
+        var matcher = PATTERN.matcher(driver.getVersion());
 
         if (!matcher.matches()) {
             return null;
