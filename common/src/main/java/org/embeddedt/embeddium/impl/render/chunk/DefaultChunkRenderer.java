@@ -51,7 +51,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
             .build();
 
     private final GlStateService glState;
-    private final BatchAssembler batchAssembler;
+    protected final BatchAssembler batchAssembler;
 
     private TerrainRenderPass currentRenderPass;
     private GlVertexFormat currentVertexFormat;

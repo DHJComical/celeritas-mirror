@@ -150,6 +150,9 @@ public final class BatchAssembler {
                 intervalMin(intervalZ), intervalMax(intervalZ));
     }
 
+    public boolean prefersIndirect() {
+        return this.prefersIndirect;
+    }
 
     /**
      * {@return the cull mask that every section in the region shares, or {@link #MASK_NOT_UNIFORM} if they differ}
