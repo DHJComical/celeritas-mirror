@@ -170,15 +170,23 @@ public enum MipmapStrategy {
     /**
      * Downsamples a 2x2 block for {@link #DEFAULT}, in place of the loader's blend function.
      *
-     * <p>This combines ideas from vanilla Minecraft, blending in linear color space, with ideas from OptiFine, weighting
-     * by alpha. Unlike OptiFine it doesn't lose brightness, unlike vanilla it doesn't gamma correct alpha, and unlike
-     * vanilla's plain average it doesn't give cutout textures dark, opaque fringes.</p>
+     * <p>Color combines ideas from vanilla Minecraft, blending in linear color space, with ideas from OptiFine, weighting
+     * by alpha. Unlike OptiFine it doesn't lose brightness, and unlike vanilla's plain average it doesn't give cutout
+     * textures dark, opaque fringes.</p>
      *
-     * <p>Ported from Iris's <a href="https://github.com/IrisShaders/Iris/blob/41095ac23ea0add664afd1b85c414d1f1ed94066/src/main/java/net/coderbot/iris/mixin/bettermipmaps/MixinMipmapGenerator.java">MixinMipmapGenerator</a>.</p>
+     * <p>Alpha is averaged in linear space and converted back to sRGB, as vanilla's generators before 26.1 do. That
+     * raises texels next to holes enough for thin features, like iron bars, to survive the 0.5 alpha test at a
+     * distance.</p>
+     *
+     * <p>Color blending is ported from Iris's <a href="https://github.com/IrisShaders/Iris/blob/41095ac23ea0add664afd1b85c414d1f1ed94066/src/main/java/net/coderbot/iris/mixin/bettermipmaps/MixinMipmapGenerator.java">MixinMipmapGenerator</a>.</p>
      */
     public static int blend(int c00, int c10, int c01, int c11) {
         // Horizontally, then vertically, which suits grass side overlays best.
-        return weightedAverageColor(weightedAverageColor(c00, c10), weightedAverageColor(c01, c11));
+        int color = weightedAverageColor(weightedAverageColor(c00, c10), weightedAverageColor(c01, c11));
+        float alpha = (ColorSRGB.srgbToLinear(alpha(c00)) + ColorSRGB.srgbToLinear(alpha(c10))
+                + ColorSRGB.srgbToLinear(alpha(c01)) + ColorSRGB.srgbToLinear(alpha(c11))) / 4.0f;
+
+        return ColorSRGB.linearToSrgb(alpha) << 24 | (color & 0x00FFFFFF);
     }
 
     private static int weightedAverageColor(int one, int two) {
