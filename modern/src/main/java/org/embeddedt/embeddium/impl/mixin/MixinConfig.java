@@ -35,6 +35,7 @@ public class MixinConfig {
         this.addMixinRule("features.gui.screen", true);
 
         this.addMixinRule("features.model", true);
+        this.addMixinRule("features.model.item", true);
 
         this.addMixinRule("features.options", true);
         this.addMixinRule("features.options.overlays", true);
