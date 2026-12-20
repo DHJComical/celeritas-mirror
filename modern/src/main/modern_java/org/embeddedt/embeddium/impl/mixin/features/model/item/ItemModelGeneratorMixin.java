@@ -1,43 +1,46 @@
 package org.embeddedt.embeddium.impl.mixin.features.model.item;
 
 //? if >=1.20 {
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.llamalad7.mixinextras.injector.ModifyReceiver;
-import com.llamalad7.mixinextras.sugar.Share;
-import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import net.minecraft.client.renderer.block.model.BlockElement;
 import net.minecraft.client.renderer.block.model.BlockElementFace;
 import net.minecraft.client.renderer.block.model.BlockFaceUV;
+import net.minecraft.client.renderer.block.model.BlockModel;
 import net.minecraft.client.renderer.block.model.ItemModelGenerator;
 import net.minecraft.client.renderer.texture.SpriteContents;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
-import net.minecraft.util.Mth;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+//? if forgelike {
+import org.embeddedt.embeddium.impl.model.item.GeneratedItemGeometry;
+//?} else {
+/*import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReceiver;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.util.Mth;
+import org.embeddedt.embeddium.impl.model.item.GeneratedBlockModelExtension;
+*///?}
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Closes the gaps between the faces of generated item models (MC-73186).
+ * Emits one side face per exposed pixel edge, so that every side face ends on a pixel boundary. Generated item models
+ * are baked as a watertight mesh instead (see {@code GeneratedItemMeshes}); these elements are only for code that reads
+ * or bakes them itself.
  */
 @Mixin(ItemModelGenerator.class)
 public class ItemModelGeneratorMixin {
     // Keeps each side face's UVs inside its own texel, so sampling can never pick up a neighbouring texel.
     @Unique
     private static final float UV_INSET = 0.1F;
-
-    // How far side faces reach past the front and back planes, in texels. The front and back faces get their
-    // outline from the alpha test, which doesn't land exactly on the side faces' geometric edges, so without
-    // this overlap single pixels of the background show through along those edges.
-    @Unique
-    private static final float DEPTH_OVERLAP = 1F / 16F;
 
     @Unique
     private static final Direction[] SIDES = { Direction.UP, Direction.DOWN, Direction.WEST, Direction.EAST };
@@ -49,8 +52,7 @@ public class ItemModelGeneratorMixin {
 
     /**
      * @author embeddedt
-     * @reason Emit one side face per exposed pixel edge so that every face ends on a pixel boundary,
-     * and overlap the front and back faces
+     * @reason Emit one side face per exposed pixel edge so that every face ends on a pixel boundary
      */
     @Overwrite
     private List<BlockElement> createSideElements(SpriteContents contents, String texture, int tintIndex) {
@@ -58,9 +60,6 @@ public class ItemModelGeneratorMixin {
         int height = contents.height();
         float texelW = 16.0F / width;
         float texelH = 16.0F / height;
-        float overlap = DEPTH_OVERLAP * Math.min(texelW, texelH);
-        float minZ = 7.5F - overlap;
-        float maxZ = 8.5F + overlap;
         int[] frames = contents.getUniqueFrames().toArray();
         List<BlockElement> elements = new ArrayList<>();
 
@@ -86,13 +85,13 @@ public class ItemModelGeneratorMixin {
 
                     Vector3f from, to;
                     if (side == Direction.UP) {
-                        from = new Vector3f(left, top, minZ); to = new Vector3f(right, top, maxZ);
+                        from = new Vector3f(left, top, 7.5F); to = new Vector3f(right, top, 8.5F);
                     } else if (side == Direction.DOWN) {
-                        from = new Vector3f(left, bottom, minZ); to = new Vector3f(right, bottom, maxZ);
+                        from = new Vector3f(left, bottom, 7.5F); to = new Vector3f(right, bottom, 8.5F);
                     } else if (side == Direction.WEST) {
-                        from = new Vector3f(left, bottom, minZ); to = new Vector3f(left, top, maxZ);
+                        from = new Vector3f(left, bottom, 7.5F); to = new Vector3f(left, top, 8.5F);
                     } else {
-                        from = new Vector3f(right, bottom, minZ); to = new Vector3f(right, top, maxZ);
+                        from = new Vector3f(right, bottom, 7.5F); to = new Vector3f(right, top, 8.5F);
                     }
 
                     elements.add(new BlockElement(from, to, Map.of(side, new BlockElementFace(null, tintIndex, texture, uv)), null, true));
@@ -114,14 +113,34 @@ public class ItemModelGeneratorMixin {
         return false;
     }
 
-    //? if !neoforge {
-    @ModifyReceiver(method = "generateBlockModel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;contents()Lnet/minecraft/client/renderer/texture/SpriteContents;"))
+    @ModifyReturnValue(method = "generateBlockModel", at = @At("RETURN"))
+    private BlockModel celeritas$useWatertightMesh(BlockModel model) {
+        // The same layers that generateBlockModel made elements for.
+        List<String> layers = new ArrayList<>();
+        for (String layer : ItemModelGenerator.LAYERS) {
+            if (!model.hasTexture(layer)) {
+                break;
+            }
+            layers.add(layer);
+        }
+        //? if forgelike {
+        // A custom loader on the item model was copied over and takes precedence.
+        if (!model.customData.hasCustomGeometry()) {
+            model.customData.setCustomGeometry(new GeneratedItemGeometry(layers));
+        }
+        //?} else {
+        /*((GeneratedBlockModelExtension) model).celeritas$setGeneratedLayers(layers);
+        *///?}
+        return model;
+    }
+
+    //? if !forgelike {
+    /*@ModifyReceiver(method = "generateBlockModel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;contents()Lnet/minecraft/client/renderer/texture/SpriteContents;"))
     private TextureAtlasSprite celeritas$captureSprite(TextureAtlasSprite sprite, @Share("sprite") LocalRef<TextureAtlasSprite> spriteRef) {
         spriteRef.set(sprite);
         return sprite;
     }
 
-    // NeoForge already moves the side faces in ClientHooks.fixItemModelSeams.
     @ModifyExpressionValue(method = "generateBlockModel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/block/model/ItemModelGenerator;processFrames(ILjava/lang/String;Lnet/minecraft/client/renderer/texture/SpriteContents;)Ljava/util/List;"))
     private List<BlockElement> celeritas$alignSideFaces(List<BlockElement> elements, @Share("sprite") LocalRef<TextureAtlasSprite> spriteRef) {
         float shrink = spriteRef.get().uvShrinkRatio();
@@ -144,6 +163,6 @@ public class ItemModelGeneratorMixin {
     private static float celeritas$alignToShrunkTexels(float coord, float shrink) {
         return Mth.clamp(8.0F + (coord - 8.0F) / (1.0F - shrink), 0.0F, 16.0F);
     }
-    //?}
+    *///?}
 }
 //?}
