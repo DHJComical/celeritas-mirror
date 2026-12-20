@@ -10,7 +10,6 @@ public final class SpriteLayerTexels implements ItemLayerMesher.LayerTexels {
     private final int width;
     private final int height;
     private final int[][] frames;
-    private final float outlineInset;
 
     public SpriteLayerTexels(TextureAtlasSprite sprite) {
         this.width = sprite.getIconWidth();
@@ -19,7 +18,6 @@ public final class SpriteLayerTexels implements ItemLayerMesher.LayerTexels {
         for (int f = 0; f < this.frames.length; f++) {
             this.frames[f] = sprite.getFrameTextureData(f)[0];
         }
-        this.outlineInset = ItemLayerMesher.outlineInset(this.width, this.height, sprite.getMaxU() - sprite.getMinU(), sprite.getMaxV() - sprite.getMinV());
     }
 
     @Override
@@ -35,11 +33,6 @@ public final class SpriteLayerTexels implements ItemLayerMesher.LayerTexels {
     @Override
     public int frameCount() {
         return this.frames.length;
-    }
-
-    @Override
-    public float outlineInset() {
-        return this.outlineInset;
     }
 
     @Override

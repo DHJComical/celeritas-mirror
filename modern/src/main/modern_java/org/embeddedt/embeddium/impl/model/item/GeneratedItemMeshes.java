@@ -54,7 +54,7 @@ public final class GeneratedItemMeshes {
     public static List<List<BakedQuad>> buildMeshes(List<LayerQuads> layers) {
         List<ItemLayerMesher.LayerTexels> texels = new ArrayList<>();
         for (LayerQuads layer : layers) {
-            texels.add(new MaskTexels(layer.mask(), layer.back().getSprite()));
+            texels.add(new MaskTexels(layer.mask()));
         }
         List<ItemLayerMesher.LayerMesh> meshes = ItemLayerMesher.build(texels);
 
@@ -108,11 +108,9 @@ public final class GeneratedItemMeshes {
     /**
      * The texels of a mask texture that are opaque in each of its distinct frames.
      */
-    private record MaskTexels(SpriteContents contents, int[] frames, float outlineInset) implements ItemLayerMesher.LayerTexels {
-        // The mask is drawn over the whole of the sprite.
-        MaskTexels(SpriteContents contents, TextureAtlasSprite sprite) {
-            this(contents, contents.getUniqueFrames().toArray(), ItemLayerMesher.outlineInset(contents.width(), contents.height(),
-                    sprite.getU1() - sprite.getU0(), sprite.getV1() - sprite.getV0()));
+    private record MaskTexels(SpriteContents contents, int[] frames) implements ItemLayerMesher.LayerTexels {
+        MaskTexels(SpriteContents contents) {
+            this(contents, contents.getUniqueFrames().toArray());
         }
 
         @Override

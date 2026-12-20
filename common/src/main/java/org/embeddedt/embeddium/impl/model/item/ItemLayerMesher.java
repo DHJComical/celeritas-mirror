@@ -15,23 +15,23 @@ import java.util.List;
  * vertex of the side faces, so each seam is an edge shared by two triangles and the rasterizer can't leave pixels
  * uncovered there.
  * <p>
- * Side faces run along maximal straight stretches of each layer's outline. The front face is triangulated from the
- * side faces' corners alone, and neighbouring triangles are paired into quads where that is safe. All layers share one
- * triangulation, so where they overlap they get identical pieces, their depths match exactly, and an overlay layer
- * can't lose the depth test against the layer under it.
+ * Every opaque texel next to the outline, including those that touch it only at a corner, is fenced in by
+ * constraints, so its pieces and side faces lie within that one texel. Nearest sampling gives them that texel's colour
+ * wherever they sample inside it, so their UVs are drawn well away from its edges and rounding can't reach a
+ * transparent neighbour. The rest of the front face is triangulated from the remaining texel corners and maps the
+ * texture exactly; it never touches the outline, so it needs no such margin, and texel boundaries stay straight.
+ * Neighbouring triangles are paired into quads where that is safe.
+ * <p>
+ * All layers share one triangulation, so where they overlap they get identical pieces, their depths match exactly,
+ * and an overlay layer can't lose the depth test against the layer under it.
  * <p>
  * Everything is in the texel space of a grid whose size is the least common multiple of the layers' sizes, so that
  * every layer's texels are whole grid cells: x grows to the right and y grows downwards, cell (x, y) spans the corners
  * (x, y) to (x + 1, y + 1), and UVs are in grid cells too.
  */
 public final class ItemLayerMesher {
-    // Keeps each side face's UVs inside the texel row or column it belongs to.
-    private static final float SIDE_UV_INSET = 0.1F;
-
-    // Float steps (of 1.0) by which outline UVs are pulled into the opaque texels. It covers the rounding of the vertex
-    // UV and of its interpolation, which is all that can carry a sample across the outline: the rasterizer only
-    // interpolates within the triangle it draws.
-    private static final int OUTLINE_UV_INSET_ULPS = 8;
+    // How far the UVs of a piece or side face that lies within one texel are kept from that texel's edges, in texels.
+    private static final float TEXEL_UV_INSET = 0.1F;
 
     private ItemLayerMesher() {
     }
@@ -47,22 +47,6 @@ public final class ItemLayerMesher {
         int frameCount();
 
         boolean isOpaque(int frame, int x, int y);
-
-        /**
-         * How far UVs at the outline are pulled towards the opaque texels, in texels of this layer, so that rounding
-         * can't sample the transparent texel next to the outline. The inset bends texel boundaries by up to this much,
-         * so it should be no larger than needed; see {@link #outlineInset}.
-         */
-        float outlineInset();
-    }
-
-    /**
-     * The outline inset for a layer of the given size drawn over a sprite spanning the given UV ranges of its atlas,
-     * which is just above float rounding of the atlas UVs.
-     */
-    public static float outlineInset(int width, int height, float uSpan, float vSpan) {
-        float texelsPerUv = Math.max(width / Math.abs(uSpan), height / Math.abs(vSpan));
-        return OUTLINE_UV_INSET_ULPS * Math.ulp(1.0F) * texelsPerUv;
     }
 
     /**
@@ -196,41 +180,38 @@ public final class ItemLayerMesher {
     }
 
     /**
-     * A layer's opacity, read once per frame, and its side faces, on the grid. The side faces are found once the
-     * opacity is known, so they are complete when the constructor returns.
+     * A layer's opacity, read once per frame at its own resolution, and its side faces on the grid.
      */
     private static final class Layer {
         final int width;
         final int height;
+        final int texelWidth;
+        final int texelHeight;
         // Grid cells per texel of the layer.
         final int scaleX;
         final int scaleY;
-        // The layer's outline inset, in grid cells along each axis.
-        final float insetX;
-        final float insetY;
-        // Bit sets over the texels: opaque in any frame, and whether the texel's edge on the side given by the
-        // index (up, down, left, right) is on the outline in any frame.
+        // Bit sets over the layer's own texels: opaque in any frame, and opaque and next to the outline, including
+        // diagonally, in any frame.
         final long[] opaque;
-        final long[][] exposed = new long[4][];
-        // Six ints per side face: x0, y0, x1, y1, dx, dy, with x0 <= x1 and y0 <= y1.
-        final IntArrayList sideFaces;
+        final long[] fenced;
+        // Six ints per side face, one per exposed texel edge: x0, y0, x1, y1, dx, dy, with x0 <= x1 and y0 <= y1.
+        final IntArrayList sideFaces = new IntArrayList();
 
         Layer(LayerTexels texels, int width, int height) {
             this.width = width;
             this.height = height;
-            int texelWidth = texels.width(), texelHeight = texels.height();
+            int texelWidth = this.texelWidth = texels.width();
+            int texelHeight = this.texelHeight = texels.height();
             this.scaleX = width / texelWidth;
             this.scaleY = height / texelHeight;
-            this.insetX = texels.outlineInset() * this.scaleX;
-            this.insetY = texels.outlineInset() * this.scaleY;
-            // Sized for an outline as long as the texture's border, which covers most sprites.
-            this.sideFaces = new IntArrayList(6 * 2 * (width + height));
 
-            // Opacity and outline at the layer's own resolution, then scaled up to the grid.
-            int texelWords = words(texelWidth * texelHeight);
-            long[] opaque = new long[texelWords];
-            long[][] exposed = new long[4][texelWords];
-            long[] frame = new long[texelWords];
+            // Whether the texel's edge on the side given by the index (up, down, left, right) is on the outline in any
+            // frame.
+            int words = words(texelWidth * texelHeight);
+            long[] opaque = this.opaque = new long[words];
+            long[] fenced = this.fenced = new long[words];
+            long[][] exposed = new long[4][words];
+            long[] frame = new long[words];
             for (int f = 0; f < texels.frameCount(); f++) {
                 Arrays.fill(frame, 0);
                 for (int y = 0; y < texelHeight; y++) {
@@ -251,77 +232,35 @@ public final class ItemLayerMesher {
                         if (y == texelHeight - 1 || !get(frame, i + texelWidth)) set(exposed[1], i);
                         if (x == 0 || !get(frame, i - 1)) set(exposed[2], i);
                         if (x == texelWidth - 1 || !get(frame, i + 1)) set(exposed[3], i);
+                        if (get(exposed[0], i) || get(exposed[1], i) || get(exposed[2], i) || get(exposed[3], i)
+                                || !isOpaque(frame, texelWidth, texelHeight, x - 1, y - 1) || !isOpaque(frame, texelWidth, texelHeight, x + 1, y - 1)
+                                || !isOpaque(frame, texelWidth, texelHeight, x - 1, y + 1) || !isOpaque(frame, texelWidth, texelHeight, x + 1, y + 1)) {
+                            set(fenced, i);
+                        }
                     }
                 }
             }
 
-            int words = words(width * height);
-            this.opaque = new long[words];
-            for (int side = 0; side < 4; side++) {
-                this.exposed[side] = new long[words];
-            }
-            for (int y = 0; y < height; y++) {
-                int ty = y / this.scaleY;
-                boolean top = y % this.scaleY == 0, bottom = y % this.scaleY == this.scaleY - 1;
-                for (int x = 0; x < width; x++) {
-                    int t = x / this.scaleX + ty * texelWidth;
-                    if (!get(opaque, t)) {
-                        continue;
-                    }
-                    int i = x + y * width;
-                    set(this.opaque, i);
-                    if (top && get(exposed[0], t)) set(this.exposed[0], i);
-                    if (bottom && get(exposed[1], t)) set(this.exposed[1], i);
-                    if (x % this.scaleX == 0 && get(exposed[2], t)) set(this.exposed[2], i);
-                    if (x % this.scaleX == this.scaleX - 1 && get(exposed[3], t)) set(this.exposed[3], i);
+            for (int ty = 0; ty < texelHeight; ty++) {
+                for (int tx = 0; tx < texelWidth; tx++) {
+                    int i = tx + ty * texelWidth;
+                    int x0 = tx * this.scaleX, y0 = ty * this.scaleY, x1 = x0 + this.scaleX, y1 = y0 + this.scaleY;
+                    if (get(exposed[0], i)) addFace(this.sideFaces, x0, y0, x1, y0, 0, -1);
+                    if (get(exposed[1], i)) addFace(this.sideFaces, x0, y1, x1, y1, 0, 1);
+                    if (get(exposed[2], i)) addFace(this.sideFaces, x0, y0, x0, y1, -1, 0);
+                    if (get(exposed[3], i)) addFace(this.sideFaces, x1, y0, x1, y1, 1, 0);
                 }
             }
-            this.findSideFaces();
         }
 
+        // Whether the grid cell (x, y) is opaque in any frame.
         boolean isOpaque(int x, int y) {
-            return x >= 0 && y >= 0 && x < this.width && y < this.height && get(this.opaque, x + y * this.width);
+            return x >= 0 && y >= 0 && x < this.width && y < this.height
+                    && get(this.opaque, x / this.scaleX + y / this.scaleY * this.texelWidth);
         }
 
-        /**
-         * Finds the side faces, merging exposed texel edges that continue each other in a straight line and face the
-         * same way.
-         */
-        private void findSideFaces() {
-            // Horizontal side faces: on the line above row y (dy = -1) or below it (dy = 1).
-            for (int dy = -1; dy <= 1; dy += 2) {
-                long[] exposed = this.exposed[dy < 0 ? 0 : 1];
-                for (int y = 0; y < this.height; y++) {
-                    int line = dy < 0 ? y : y + 1;
-                    int start = -1;
-                    for (int x = 0; x <= this.width; x++) {
-                        boolean edge = x < this.width && get(exposed, x + y * this.width);
-                        if (edge && start < 0) {
-                            start = x;
-                        } else if (!edge && start >= 0) {
-                            addFace(this.sideFaces, start, line, x, line, 0, dy);
-                            start = -1;
-                        }
-                    }
-                }
-            }
-            // Vertical side faces: on the line left of column x (dx = -1) or right of it (dx = 1).
-            for (int dx = -1; dx <= 1; dx += 2) {
-                long[] exposed = this.exposed[dx < 0 ? 2 : 3];
-                for (int x = 0; x < this.width; x++) {
-                    int line = dx < 0 ? x : x + 1;
-                    int start = -1;
-                    for (int y = 0; y <= this.height; y++) {
-                        boolean edge = y < this.height && get(exposed, x + y * this.width);
-                        if (edge && start < 0) {
-                            start = y;
-                        } else if (!edge && start >= 0) {
-                            addFace(this.sideFaces, line, start, line, y, dx, 0);
-                            start = -1;
-                        }
-                    }
-                }
-            }
+        private static boolean isOpaque(long[] texels, int width, int height, int x, int y) {
+            return x >= 0 && y >= 0 && x < width && y < height && get(texels, x + y * width);
         }
     }
 
@@ -352,67 +291,61 @@ public final class ItemLayerMesher {
         int stride = width + 1;
         int corners = stride * (height + 1);
 
-        // Texel corners that the triangulation must use: the ends of every side face, and the points where a side
-        // face of one layer crosses or touches the middle of another's.
-        long[] vertices = new long[words(corners)];
-        long[] insideHorizontal = new long[vertices.length];
-        long[] insideVertical = new long[vertices.length];
+        // The edges of every fenced texel, in the same six-int form as side faces (with no facing), each edge once.
+        IntArrayList fences = new IntArrayList();
+        LongOpenHashSet fenceEdges = new LongOpenHashSet();
         long[] covered = new long[words(width * height)];
         for (Layer layer : layers) {
-            for (int i = 0; i < covered.length; i++) {
-                covered[i] |= layer.opaque[i];
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    if (layer.isOpaque(x, y)) {
+                        set(covered, x + y * width);
+                    }
+                }
             }
-            IntArrayList faces = layer.sideFaces;
-            for (int k = 0; k < faces.size(); k += 6) {
-                int x0 = faces.getInt(k), y0 = faces.getInt(k + 1), x1 = faces.getInt(k + 2), y1 = faces.getInt(k + 3);
-                set(vertices, x0 + y0 * stride);
-                set(vertices, x1 + y1 * stride);
-                if (y0 == y1) {
-                    for (int x = x0 + 1; x < x1; x++) set(insideHorizontal, x + y0 * stride);
-                } else {
-                    for (int y = y0 + 1; y < y1; y++) set(insideVertical, x0 + y * stride);
+            for (int ty = 0; ty < layer.texelHeight; ty++) {
+                for (int tx = 0; tx < layer.texelWidth; tx++) {
+                    if (!get(layer.fenced, tx + ty * layer.texelWidth)) {
+                        continue;
+                    }
+                    int x0 = tx * layer.scaleX, y0 = ty * layer.scaleY, x1 = x0 + layer.scaleX, y1 = y0 + layer.scaleY;
+                    addFence(fences, fenceEdges, stride, x0, y0, x1, y0);
+                    addFence(fences, fenceEdges, stride, x0, y1, x1, y1);
+                    addFence(fences, fenceEdges, stride, x0, y0, x0, y1);
+                    addFence(fences, fenceEdges, stride, x1, y0, x1, y1);
                 }
             }
         }
+
+        // Texel corners that the triangulation must use: the ends of every side face and fence, and the points where
+        // one of them crosses or touches the middle of another.
+        long[] vertices = new long[words(corners)];
+        long[] insideHorizontal = new long[vertices.length];
+        long[] insideVertical = new long[vertices.length];
+        for (Layer layer : layers) {
+            markSegments(layer.sideFaces, stride, vertices, insideHorizontal, insideVertical);
+        }
+        markSegments(fences, stride, vertices, insideHorizontal, insideVertical);
         for (int i = 0; i < vertices.length; i++) {
             vertices[i] |= insideHorizontal[i] & insideVertical[i];
         }
 
-        // Split side faces at every vertex in their middle, so that no vertex lies inside a side face's edge.
+        // Split side faces and fences at every vertex in their middle, so that no vertex lies inside one of their edges.
         List<IntArrayList> splitFaces = new ArrayList<>();
         for (Layer layer : layers) {
-            IntArrayList faces = layer.sideFaces;
-            IntArrayList split = new IntArrayList(faces.size());
-            for (int k = 0; k < faces.size(); k += 6) {
-                int x0 = faces.getInt(k), y0 = faces.getInt(k + 1), x1 = faces.getInt(k + 2), y1 = faces.getInt(k + 3);
-                int dx = faces.getInt(k + 4), dy = faces.getInt(k + 5);
-                boolean horizontal = y0 == y1;
-                int length = horizontal ? x1 - x0 : y1 - y0;
-                int start = 0;
-                for (int t = 1; t <= length; t++) {
-                    if (t == length || get(vertices, horizontal ? (x0 + t) + y0 * stride : x0 + (y0 + t) * stride)) {
-                        if (horizontal) {
-                            addFace(split, x0 + start, y0, x0 + t, y0, dx, dy);
-                        } else {
-                            addFace(split, x0, y0 + start, x0, y0 + t, dx, dy);
-                        }
-                        start = t;
-                    }
-                }
-            }
-            splitFaces.add(split);
+            splitFaces.add(splitSegments(layer.sideFaces, stride, vertices));
         }
+        IntArrayList splitFences = splitSegments(fences, stride, vertices);
 
-        int constraintCount = 0;
+        int constraintCount = splitFences.size() / 6;
         for (IntArrayList faces : splitFaces) {
             constraintCount += faces.size() / 6;
         }
         Triangulation triangulation = new Triangulation(width, height, vertices, constraintCount);
         for (IntArrayList faces : splitFaces) {
-            for (int k = 0; k < faces.size(); k += 6) {
-                triangulation.addConstraint(faces.getInt(k) + faces.getInt(k + 1) * stride, faces.getInt(k + 2) + faces.getInt(k + 3) * stride);
-            }
+            addConstraints(triangulation, faces, stride);
         }
+        addConstraints(triangulation, splitFences, stride);
         // Ten ints per piece: four corners as x, y, then a texel the piece covers.
         IntArrayList pieces = triangulation.pieces(covered);
 
@@ -430,9 +363,7 @@ public final class ItemLayerMesher {
                     xs[c] = pieces.getInt(k + 2 * c);
                     ys[c] = pieces.getInt(k + 2 * c + 1);
                 }
-                for (int c = 0; c < 4; c++) {
-                    setOutlineUv(layer, xs, ys, us, vs, c);
-                }
+                setPieceUvs(layer, xs, ys, us, vs);
                 layerPieces.add(new Piece(xs, ys, us, vs));
             }
 
@@ -446,40 +377,82 @@ public final class ItemLayerMesher {
         return meshes;
     }
 
+    private static void addFence(IntArrayList fences, LongOpenHashSet edges, int stride, int x0, int y0, int x1, int y1) {
+        if (edges.add(((long) (x0 + y0 * stride) << 32) | (x1 + y1 * stride))) {
+            addFace(fences, x0, y0, x1, y1, 0, 0);
+        }
+    }
+
     /**
-     * Sets corner c's UV to its texel corner, pulled towards the layer's opaque texels around it if it lies on the
-     * outline. Where two opaque texels touch only at this corner, it is pulled into the one the piece covers; the
-     * pieces in the other one share no edge with this piece, so their UVs there may differ.
+     * Marks the ends of the given segments as vertices, and the corners strictly inside them as inside a horizontal or
+     * vertical segment.
      */
-    private static void setOutlineUv(Layer layer, int[] xs, int[] ys, float[] us, float[] vs, int c) {
-        int x = xs[c], y = ys[c];
-        int dx = 0, dy = 0, count = 0;
-        for (int ty = y - 1; ty <= y; ty++) {
-            for (int tx = x - 1; tx <= x; tx++) {
-                if (layer.isOpaque(tx, ty)) {
-                    dx += tx == x ? 1 : -1;
-                    dy += ty == y ? 1 : -1;
-                    count++;
+    private static void markSegments(IntArrayList segments, int stride, long[] vertices, long[] insideHorizontal, long[] insideVertical) {
+        for (int k = 0; k < segments.size(); k += 6) {
+            int x0 = segments.getInt(k), y0 = segments.getInt(k + 1), x1 = segments.getInt(k + 2), y1 = segments.getInt(k + 3);
+            set(vertices, x0 + y0 * stride);
+            set(vertices, x1 + y1 * stride);
+            if (y0 == y1) {
+                for (int x = x0 + 1; x < x1; x++) set(insideHorizontal, x + y0 * stride);
+            } else {
+                for (int y = y0 + 1; y < y1; y++) set(insideVertical, x0 + y * stride);
+            }
+        }
+    }
+
+    private static IntArrayList splitSegments(IntArrayList segments, int stride, long[] vertices) {
+        IntArrayList split = new IntArrayList(segments.size());
+        for (int k = 0; k < segments.size(); k += 6) {
+            int x0 = segments.getInt(k), y0 = segments.getInt(k + 1), x1 = segments.getInt(k + 2), y1 = segments.getInt(k + 3);
+            int dx = segments.getInt(k + 4), dy = segments.getInt(k + 5);
+            boolean horizontal = y0 == y1;
+            int length = horizontal ? x1 - x0 : y1 - y0;
+            int start = 0;
+            for (int t = 1; t <= length; t++) {
+                if (t == length || get(vertices, horizontal ? (x0 + t) + y0 * stride : x0 + (y0 + t) * stride)) {
+                    if (horizontal) {
+                        addFace(split, x0 + start, y0, x0 + t, y0, dx, dy);
+                    } else {
+                        addFace(split, x0, y0 + start, x0, y0 + t, dx, dy);
+                    }
+                    start = t;
                 }
             }
         }
-        if (count == 2 && dx == 0 && dy == 0) {
-            // Towards the piece's centroid, scaled by its corner count to stay in integers.
-            boolean triangle = xs[2] == xs[3] && ys[2] == ys[3];
-            int n = triangle ? 3 : 4, sumX = 0, sumY = 0;
-            for (int i = 0; i < n; i++) {
-                sumX += xs[i];
-                sumY += ys[i];
-            }
-            dx = Integer.signum(sumX - n * x);
-            dy = Integer.signum(sumY - n * y);
+        return split;
+    }
+
+    private static void addConstraints(Triangulation triangulation, IntArrayList segments, int stride) {
+        for (int k = 0; k < segments.size(); k += 6) {
+            triangulation.addConstraint(segments.getInt(k) + segments.getInt(k + 1) * stride, segments.getInt(k + 2) + segments.getInt(k + 3) * stride);
         }
-        us[c] = x;
-        vs[c] = y;
-        if (count < 4) {
-            us[c] += Integer.signum(dx) * layer.insetX;
-            vs[c] += Integer.signum(dy) * layer.insetY;
+    }
+
+    /**
+     * Sets the UVs of a piece of the layer. A piece within one texel of the layer is mapped onto that texel shrunk
+     * towards its centre; any other piece maps the texture exactly.
+     */
+    private static void setPieceUvs(Layer layer, int[] xs, int[] ys, float[] us, float[] vs) {
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
+        for (int c = 0; c < 4; c++) {
+            minX = Math.min(minX, xs[c]);
+            minY = Math.min(minY, ys[c]);
+            maxX = Math.max(maxX, xs[c]);
+            maxY = Math.max(maxY, ys[c]);
         }
+        int texelX = minX / layer.scaleX, texelY = minY / layer.scaleY;
+        boolean withinTexel = maxX <= (texelX + 1) * layer.scaleX && maxY <= (texelY + 1) * layer.scaleY;
+        for (int c = 0; c < 4; c++) {
+            us[c] = withinTexel ? shrinkTowardsTexelCentre(xs[c], texelX, layer.scaleX) : xs[c];
+            vs[c] = withinTexel ? shrinkTowardsTexelCentre(ys[c], texelY, layer.scaleY) : ys[c];
+        }
+    }
+
+    // Maps a grid coordinate within the given texel of the layer (scale grid cells wide) onto the texel shrunk by
+    // TEXEL_UV_INSET on each side.
+    private static float shrinkTowardsTexelCentre(float coord, int texel, int scale) {
+        float centre = (texel + 0.5F) * scale;
+        return centre + (coord - centre) * (1 - 2 * TEXEL_UV_INSET);
     }
 
     private static SideFace createSideFace(Layer layer, IntArrayList faces, int k) {
@@ -490,23 +463,23 @@ public final class ItemLayerMesher {
         int x0 = forward ? ax : bx, y0 = forward ? ay : by;
         int x1 = forward ? bx : ax, y1 = forward ? by : ay;
 
-        // Along the face, the ends are pulled inwards like the outline; across it, the UVs stay within the texel row
-        // or column the face belongs to.
+        // The face runs along one fenced texel, so its UVs stay within that texel: along the face, shrunk towards its
+        // centre, and across it, spanning the texel's inner part.
         float[] u = new float[4], v = new float[4];
         if (dy != 0) {
-            int row = dy < 0 ? y0 : y0 - 1;
-            float step = Math.signum(x1 - x0) * layer.insetX;
-            float start = x0 + step, end = x1 - step;
-            u[0] = start; u[1] = end; u[2] = end; u[3] = start;
-            v[0] = v[1] = row + SIDE_UV_INSET;
-            v[2] = v[3] = row + 1 - SIDE_UV_INSET;
+            int texelX = Math.min(x0, x1) / layer.scaleX;
+            int texelY = (dy < 0 ? y0 : y0 - 1) / layer.scaleY;
+            u[0] = u[3] = shrinkTowardsTexelCentre(x0, texelX, layer.scaleX);
+            u[1] = u[2] = shrinkTowardsTexelCentre(x1, texelX, layer.scaleX);
+            v[0] = v[1] = (texelY + TEXEL_UV_INSET) * layer.scaleY;
+            v[2] = v[3] = (texelY + 1 - TEXEL_UV_INSET) * layer.scaleY;
         } else {
-            int column = dx < 0 ? x0 : x0 - 1;
-            float step = Math.signum(y1 - y0) * layer.insetY;
-            float start = y0 + step, end = y1 - step;
-            v[0] = start; v[1] = end; v[2] = end; v[3] = start;
-            u[0] = u[1] = column + SIDE_UV_INSET;
-            u[2] = u[3] = column + 1 - SIDE_UV_INSET;
+            int texelX = (dx < 0 ? x0 : x0 - 1) / layer.scaleX;
+            int texelY = Math.min(y0, y1) / layer.scaleY;
+            v[0] = v[3] = shrinkTowardsTexelCentre(y0, texelY, layer.scaleY);
+            v[1] = v[2] = shrinkTowardsTexelCentre(y1, texelY, layer.scaleY);
+            u[0] = u[1] = (texelX + TEXEL_UV_INSET) * layer.scaleX;
+            u[2] = u[3] = (texelX + 1 - TEXEL_UV_INSET) * layer.scaleX;
         }
         return new SideFace(x0, y0, x1, y1, dx, dy, u, v);
     }

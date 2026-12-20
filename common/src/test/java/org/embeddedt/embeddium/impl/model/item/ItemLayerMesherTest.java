@@ -41,11 +41,6 @@ class ItemLayerMesherTest {
             return this.frames[frame][y].charAt(x) == '#';
         }
 
-        @Override
-        public float outlineInset() {
-            return 1.0F / 1024.0F;
-        }
-
         boolean isOpaqueInAnyFrame(int x, int y) {
             if (x < 0 || y < 0 || x >= this.width() || y >= this.height()) {
                 return false;
@@ -85,14 +80,30 @@ class ItemLayerMesherTest {
     }
 
     @Test
-    void rectangleIsOneQuad() {
+    void outlineTexelsAreSeparate() {
         List<ItemLayerMesher.LayerMesh> meshes = check(List.of(Texels.of(
                 "....",
                 ".##.",
                 ".##.",
                 "....")));
-        assertEquals(1, meshes.get(0).pieces().size());
-        assertEquals(4, meshes.get(0).sideFaces().size());
+        assertEquals(4, meshes.get(0).pieces().size());
+        assertEquals(8, meshes.get(0).sideFaces().size());
+    }
+
+    @Test
+    void interiorIsMerged() {
+        List<ItemLayerMesher.LayerMesh> meshes = check(List.of(Texels.of(
+                "########",
+                "########",
+                "########",
+                "########",
+                "########",
+                "########",
+                "########",
+                "########")));
+        // 28 texels around the outline, plus the 6x6 interior in far fewer pieces than its 36 texels.
+        int pieces = meshes.get(0).pieces().size();
+        assertTrue(pieces > 28 && pieces < 28 + 36, "pieces: " + pieces);
     }
 
     @Test
@@ -222,7 +233,7 @@ class ItemLayerMesherTest {
             assertEquals(0, width % layers.get(l).width(), "grid must be a multiple of every layer");
             assertEquals(0, height % layers.get(l).height(), "grid must be a multiple of every layer");
             scaled.add(layers.get(l).scaledTo(width, height));
-            checkLayer(scaled.get(l), meshes.get(l));
+            checkLayer(scaled.get(l), width / layers.get(l).width(), height / layers.get(l).height(), meshes.get(l));
         }
         for (int a = 0; a < layers.size(); a++) {
             for (int b = 0; b < layers.size(); b++) {
@@ -238,7 +249,10 @@ class ItemLayerMesherTest {
         return (long) (bx - ax) * (cy - ay) - (long) (by - ay) * (cx - ax);
     }
 
-    private static void checkLayer(Texels layer, ItemLayerMesher.LayerMesh mesh) {
+    /**
+     * Checks one layer's mesh against the layer stretched to the grid, whose texels are scaleX by scaleY grid cells.
+     */
+    private static void checkLayer(Texels layer, int scaleX, int scaleY, ItemLayerMesher.LayerMesh mesh) {
         int width = layer.width(), height = layer.height();
 
         // Winding, and corners on the texture.
@@ -310,14 +324,30 @@ class ItemLayerMesherTest {
             }
         }
 
-        // UVs: wherever a corner's UV lies, nearest sampling picks an opaque texel. A UV on a texel boundary may round
-        // either way, so every texel it touches must be opaque.
+        // UVs. A piece within one texel of the layer keeps its UVs strictly inside that texel. Any other piece maps the
+        // texture exactly, and none of its corners touches a transparent cell, so it can't reach the outline.
         for (ItemLayerMesher.Piece piece : mesh.pieces()) {
+            int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
             for (int c = 0; c < 4; c++) {
-                for (int tx : touchedTexels(piece.u(c))) {
-                    for (int ty : touchedTexels(piece.v(c))) {
-                        assertTrue(layer.isOpaqueInAnyFrame(tx, ty),
-                                "UV of corner " + piece.x(c) + "," + piece.y(c) + " can sample transparent texel " + tx + "," + ty);
+                minX = Math.min(minX, piece.x(c));
+                minY = Math.min(minY, piece.y(c));
+                maxX = Math.max(maxX, piece.x(c));
+                maxY = Math.max(maxY, piece.y(c));
+            }
+            int texelX = minX / scaleX, texelY = minY / scaleY;
+            if (maxX <= (texelX + 1) * scaleX && maxY <= (texelY + 1) * scaleY) {
+                for (int c = 0; c < 4; c++) {
+                    assertStrictlyInsideTexel(piece.u(c), piece.v(c), texelX, texelY, scaleX, scaleY, "piece UV");
+                }
+            } else {
+                for (int c = 0; c < 4; c++) {
+                    assertEquals(piece.x(c), piece.u(c), "a piece spanning several texels must map exactly");
+                    assertEquals(piece.y(c), piece.v(c), "a piece spanning several texels must map exactly");
+                    for (int ty = piece.y(c) - 1; ty <= piece.y(c); ty++) {
+                        for (int tx = piece.x(c) - 1; tx <= piece.x(c); tx++) {
+                            assertTrue(layer.isOpaqueInAnyFrame(tx, ty),
+                                    "a piece spanning several texels touches the outline at " + piece.x(c) + "," + piece.y(c));
+                        }
                     }
                 }
             }
@@ -333,6 +363,10 @@ class ItemLayerMesherTest {
             int insideX = face.x0() + (wx < 0 ? -1 : 0) + (face.dx() < 0 ? 0 : face.dx() > 0 ? -1 : 0);
             int insideY = face.y0() + (wy < 0 ? -1 : 0) + (face.dy() < 0 ? 0 : face.dy() > 0 ? -1 : 0);
             assertTrue(layer.isOpaqueInAnyFrame(insideX, insideY), "side face must have the layer's texels on its right");
+            // Its UVs stay strictly inside the layer's texel it runs along.
+            for (int c = 0; c < 4; c++) {
+                assertStrictlyInsideTexel(face.u(c), face.v(c), insideX / scaleX, insideY / scaleY, scaleX, scaleY, "side face UV");
+            }
         }
     }
 
@@ -354,9 +388,9 @@ class ItemLayerMesherTest {
         }
     }
 
-    private static int[] touchedTexels(float coord) {
-        int floor = (int) Math.floor(coord);
-        return coord == floor ? new int[] { floor - 1, floor } : new int[] { floor };
+    private static void assertStrictlyInsideTexel(float u, float v, int texelX, int texelY, int scaleX, int scaleY, String what) {
+        assertTrue(u > texelX * scaleX && u < (texelX + 1) * scaleX && v > texelY * scaleY && v < (texelY + 1) * scaleY,
+                what + " " + u + "," + v + " is not strictly inside texel " + texelX + "," + texelY);
     }
 
     private static String key(ItemLayerMesher.Piece piece) {
